@@ -5,8 +5,9 @@ import metadata from '../package.json' with { type: 'json' };
 import { inspectRetirements, validateLiveRetirement, readRetirementConfig, createRetirementBackup, verifyRetirementBackup, restoreRetirementBackup, applyRetirement, recoverRetirement } from '../src/node/index.mjs';
 import { GitReleaseGuardError } from '../src/errors.mjs';
 
-const commands = ['preview', 'backup', 'verify-backup', 'restore-backup', 'apply', 'recover'];
-const help = `Usage: ehven-git-release-guardrails preview --config FILE [--cwd ROOT] [--live] [--json]
+const commands = ['preview', 'backup', 'verify-backup', 'restore-backup', 'apply', 'recover', 'config validate'];
+const help = `Usage: ehven-git-release-guardrails config validate --config FILE [--json]
+       ehven-git-release-guardrails preview --config FILE [--cwd ROOT] [--live] [--json]
        ehven-git-release-guardrails backup --config FILE --directory NEW [--cwd ROOT] [--json]
        ehven-git-release-guardrails verify-backup --directory DIR [--json]
        ehven-git-release-guardrails restore-backup --directory DIR --destination NEW [--json]
@@ -15,6 +16,8 @@ const help = `Usage: ehven-git-release-guardrails preview --config FILE [--cwd R
        ehven-git-release-guardrails --help
        ehven-git-release-guardrails --version
 
+Config validate checks the declarative configuration file without Git, network
+access or repository inspection; success does not establish retirement readiness.
 Preview integrated temporary branches using local Git and cached remote refs.
 Backup creates a new private directory outside source; it verifies isolated bare
 restoration before writing its completion manifest. Verify-backup repeats that
@@ -67,24 +70,27 @@ try {
   } catch { throw new GitReleaseGuardError('ERR_CLI_USAGE', 'Unsupported or repeated command-line arguments. Use --help.'); }
   const { values, positionals } = parsed;
   json = values.json === true;
-  if (values.help && Object.keys(values).length === 1 && positionals.length <= 1
-      && (!positionals.length || commands.includes(positionals[0]))) {
+  const command = positionals.length === 2 && positionals[0] === 'config' && positionals[1] === 'validate'
+    ? 'config validate' : positionals.length === 1 && positionals[0] !== 'config validate' ? positionals[0] : undefined;
+  if (values.help && Object.keys(values).length === 1
+      && (!positionals.length || commands.includes(command))) {
     process.stdout.write(help);
   } else if (values.version && Object.keys(values).length === 1 && positionals.length === 0) {
     process.stdout.write(`${metadata.name}@${metadata.version}\n`);
   } else {
-    const command = positionals[0];
-    if (positionals.length !== 1 || !commands.includes(command)) usage();
+    if (!commands.includes(command)) usage();
+    const configurationOnly = command === 'config validate';
     const execution = command === 'apply' || command === 'recover';
     const hasSource = ['preview', 'backup', 'apply', 'recover'].includes(command);
-    const allowed = command === 'preview' ? ['config', 'cwd', 'json', 'live', 'https-auth-endpoint', 'https-auth-env']
+    const allowed = configurationOnly ? ['config', 'json']
+      : command === 'preview' ? ['config', 'cwd', 'json', 'live', 'https-auth-endpoint', 'https-auth-env']
       : command === 'backup' ? ['config', 'cwd', 'directory', 'json', 'timeout-ms', 'max-backup-bytes']
       : command === 'verify-backup' ? ['directory', 'json', 'timeout-ms', 'max-backup-bytes']
       : execution ? ['config', 'cwd', 'directory', 'json', 'timeout-ms', 'max-backup-bytes', 'expect-plan', 'https-auth-endpoint', 'https-auth-env']
       : ['directory', 'destination', 'json', 'timeout-ms', 'max-backup-bytes'];
     if (Object.keys(values).some(name => !allowed.includes(name))) usage();
-    if ((hasSource && !values.config) || (execution && !values['expect-plan'])
-        || (command !== 'preview' && !values.directory) || (command === 'restore-backup' && !values.destination)) usage();
+    if (((hasSource || configurationOnly) && !values.config) || (execution && !values['expect-plan'])
+        || (!configurationOnly && command !== 'preview' && !values.directory) || (command === 'restore-backup' && !values.destination)) usage();
     const authEndpoint = values['https-auth-endpoint'], authEnv = values['https-auth-env'];
     let httpsAuthorization;
     if (authEndpoint !== undefined || authEnv !== undefined) {
@@ -100,7 +106,10 @@ try {
       }
     }
     let result;
-    if (hasSource) {
+    if (configurationOnly) {
+      await readRetirementConfig(values.config, { signal: controller.signal });
+      result = { valid: true, configSchemaVersion: 1, repositoryChecked: false, networkAccess: false, refMutations: false };
+    } else if (hasSource) {
       const config = await readRetirementConfig(values.config, { signal: controller.signal });
       const inspection = { ...config, cwd: resolve(values.cwd ?? process.cwd()) };
       if (command === 'backup') result = await createRetirementBackup({ ...options, inspection });
@@ -114,7 +123,9 @@ try {
     } else if (command === 'verify-backup') result = await verifyRetirementBackup(options);
     else result = await restoreRetirementBackup({ ...options, destination: values.destination });
     if (json) process.stdout.write(JSON.stringify({ schemaVersion: 1, ok: true, command, result }) + '\n');
-    else if (command === 'preview') {
+    else if (configurationOnly) {
+      process.stdout.write('Configuration valid (schemaVersion 1). Repository and remote not checked. No network or ref changes.\n');
+    } else if (command === 'preview') {
       if (result.networkAccess) {
         process.stdout.write(`Preview only. Live advertisements matched at ${result.observation.checkedAt}. No ref changes.\n`);
         process.stdout.write(`Plan ID: ${result.planId}\n`);

@@ -25,6 +25,25 @@ Use [GitHub Issues](https://github.com/ehven-consultants-npm-products/ehven-git-
 for reproducible bugs. Report suspected vulnerabilities privately as described
 in [SECURITY.md](https://github.com/ehven-consultants-npm-products/ehven-git-release-guardrails/blob/main/SECURITY.md).
 
+## Configuration validation (unreleased)
+
+```sh
+ehven-git-release-guardrails config validate --config /path/to/config.json
+ehven-git-release-guardrails config validate --config /path/to/config.json --json
+```
+
+This command uses the same bounded, non-executable schemaVersion 1 parser as
+preview and apply. No Git executable, repository inspection, network access or
+writes are needed. Success verifies the parser's configuration contract, not
+repository readiness, integration evidence, remote identity or authorization to
+retire branches. The JSON result contains only `valid: true`,
+`configSchemaVersion: 1`, `repositoryChecked: false`, `networkAccess: false`
+and `refMutations: false` within the existing success envelope, with command
+`"config validate"`. Configuration values are not echoed. Refusals retain
+the existing error envelope and exit-code rules (1 for invalid data, 2 for
+invalid invocation). Only `--config` and optional `--json` are accepted
+for this command; help is available with `config validate --help`.
+
 ## Portable API
 
 The intended ESM entrypoint exports `planRetirements`,

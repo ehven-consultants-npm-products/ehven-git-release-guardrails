@@ -1,6 +1,6 @@
 {
   "name": "@ehven/git-release-guardrails",
-  "version": "1.0.0",
+  "version": "1.1.0-dev.0",
   "type": "module",
   "license": "MIT",
   "description": "Portable Git release guards with verified backups, guarded retirement and recovery.",
@@ -13,7 +13,14 @@
   "bugs": {
     "url": "https://github.com/ehven-consultants-npm-products/ehven-git-release-guardrails/issues"
   },
-  "keywords": ["git", "branch-retirement", "release", "backup", "recovery", "cli"],
+  "keywords": [
+    "git",
+    "branch-retirement",
+    "release",
+    "backup",
+    "recovery",
+    "cli"
+  ],
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
