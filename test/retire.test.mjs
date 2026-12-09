@@ -5,6 +5,7 @@ import { join, delimiter } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { applyRetirement, recoverRetirement, validateLiveRetirement, verifyRetirementBackup } from '../src/node/index.mjs';
+import { inspectRecovery } from '../src/node/retire.mjs';
 import { inspectionFixture } from './helpers/inspection-fixture.mjs';
 
 function fixture(t, format = 'sha1') {
@@ -273,4 +274,37 @@ test('recovery inspection classifies prepared, remote-complete and completed sta
   const corrupt = invoke('recovery', 'inspect', ...flags, '--json');
   assert.equal(corrupt.status, 1, corrupt.stderr); assert.equal(corrupt.stdout, '');
   assert.equal(JSON.parse(corrupt.stderr).error.code, 'ERR_BACKUP_INTEGRITY');
+});
+
+test('recovery inspection handles local-only retirement with unchanged remote refs and detects concurrent local movement', async t => {
+  const f = fixture(t);
+  for (const name of ['feat/merged', 'fix/squashed']) {
+    f.server('update-ref', '-d', 'refs/heads/' + name);
+    f.git('update-ref', '-d', 'refs/remotes/origin/' + name);
+  }
+  const request = await prepare(f), remote = f.server('show-ref');
+  f.refuseLocal();
+  await assert.rejects(applyRetirement(request), { code: 'ERR_RETIREMENT_LOCAL' });
+  rmSync(join(f.bin, 'git'));
+  const before = f.git('show-ref');
+  const prepared = await inspectRecovery(request, { live: true });
+  assert.equal(prepared.status, 'prepared'); assert.equal(prepared.localPhase, 'before');
+  assert.equal(prepared.remotePhase, 'unchanged');
+  assert.equal(f.git('show-ref'), before); assert.equal(f.server('show-ref'), remote);
+  assert.equal(existsSync(f.log), false);
+  // Introduce a concurrent local ref movement only inside the disposable fixture
+  // when the live read begins. Inspection itself must refuse rather than repair.
+  f.injectAtGitCommand('if(args.includes("ls-remote")) { const moved=spawnSync(git, ["-C",'+
+    JSON.stringify(f.root)+',"update-ref","refs/heads/feat/merged",'+JSON.stringify(f.target)+']); if(moved.status!==0)process.exit(97); }');
+  await assert.rejects(inspectRecovery(request, { live: true }), { code: 'ERR_RETIREMENT_CHANGED' });
+  rmSync(join(f.bin, 'git'));
+  assert.equal(f.git('rev-parse', 'refs/heads/feat/merged'), f.target);
+  assert.equal(f.server('show-ref'), remote); assert.equal(existsSync(f.log), false);
+  // Restore the synthetic fixture to its original approved state before recovery.
+  f.git('update-ref', 'refs/heads/feat/merged', f.base);
+  assert.equal((await recoverRetirement(request)).completed, true);
+  const completed = await inspectRecovery(request, { live: true });
+  assert.equal(completed.status, 'completed'); assert.equal(completed.localPhase, 'after');
+  assert.equal(completed.remotePhase, 'unchanged');
+  assert.equal(f.server('show-ref'), remote); assert.equal(existsSync(f.log), false);
 });

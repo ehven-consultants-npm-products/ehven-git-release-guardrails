@@ -127,6 +127,28 @@ Preserve the original backup, journal and executable. Review the result
 and obtain explicit authorization before invoking the separate recover
 command. No automatic rollback.
 
+## Retirement explanations (unreleased)
+
+```sh
+ehven-git-release-guardrails explain --config /path/to/config.json --cwd /path/to/checkout --json
+```
+
+Explain uses the same complete accepted snapshot and plan as preview. It
+lists remote (cached unless live verified) and local branch decisions in
+deterministic order: protected permanent branches, candidates backed by
+ancestry or exact reviewed-head evidence, and required local permanent
+alignment (advance an existing ref or create a missing one). The report
+contains branch names and commit IDs, but not review evidence text, remote
+URLs, paths or executable plan IDs. Treat branch information as private
+when appropriate. Explicit `--live` uses the same advertisement checks
+and paired HTTPS authorization options as preview.
+
+If any part of the preview refuses, explain returns the existing first
+error and no partial candidate list. It does not independently classify
+every rejected branch, authenticate reviews or infer missing integration
+evidence. A candidate is not an execution authorization. No changes to
+source or remote refs; use normal live preview for the approved plan ID.
+
 ## Portable API
 
 The intended ESM entrypoint exports `planRetirements`,

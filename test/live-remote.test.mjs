@@ -220,3 +220,21 @@ test('doctor live reuses approved advertisements, refuses stale cache and never 
   assert.equal(JSON.parse(stale.stderr).error.code, 'ERR_LIVE_REMOTE_STALE');
   assert.equal(f.git('show-ref'), before);
 });
+
+test('explain live uses the same read-only advertisement checks without returning an executable plan ID', t => {
+  const f = fixture(t), { cwd, ...config } = f.options;
+  const file = join(f.directory, 'explain.json'); writeFileSync(file, JSON.stringify({ schemaVersion: 1, ...config }));
+  const cli = fileURLToPath(new URL('../bin/git-release-guardrails.mjs', import.meta.url));
+  const invoke = () => spawnSync(process.execPath, [cli, 'explain', '--config', file, '--cwd', cwd, '--live', '--json'],
+    { env: process.env, encoding: 'utf8', timeout: 25000 });
+  const before = f.git('show-ref'), pull = f.exec(f.fetch, 'show-ref'), push = f.exec(f.push, 'show-ref');
+  const r = invoke(); assert.equal(r.status, 0, r.stderr);
+  const data = JSON.parse(r.stdout).result;
+  assert.equal(data.remoteFreshness,'matched-live-advertisement'); assert.equal(data.networkAccess,true);
+  assert.equal(data.executionAuthorized,false); assert.equal(Object.hasOwn(data,'planId'),false);
+  assert.equal(f.contacts().length,2); assert.equal(f.git('show-ref'),before);
+  assert.equal(f.exec(f.fetch,'show-ref'),pull); assert.equal(f.exec(f.push,'show-ref'),push);
+  f.exec(f.push,'update-ref','refs/heads/feat/new',f.target);
+  const stale = invoke(); assert.equal(stale.status,1,stale.stderr); assert.equal(stale.stdout,'');
+  assert.equal(JSON.parse(stale.stderr).error.code,'ERR_LIVE_REMOTE_STALE');
+});

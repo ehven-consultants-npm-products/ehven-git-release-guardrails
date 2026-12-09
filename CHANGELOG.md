@@ -10,6 +10,8 @@
 
 - Add read-only `recovery inspect` with journal/backup verification, recorded local phase, optional live remote classification and observed lock presence; no recovery execution.
 
+- Add read-only `explain` reporting protected branches, candidate basis and local alignment from the accepted preview; preserve complete-plan refusal and omit executable plan IDs.
+
 ## 1.0.0
 
 - Portable guards for retirement planning, remote identity and deployment source checks.
