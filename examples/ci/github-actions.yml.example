@@ -1,0 +1,76 @@
+# EXAMPLE ONLY — copy to .github/workflows/ after independent review.
+# Requires released v1.1.0, an approved exact artifact digest, reviewed config
+# and deployment-gate.sh copied to examples/ci/ in the consumer repository.
+# No PR trigger, deployment, secrets, or write permissions.
+name: Deployment source gate (reference)
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Independently reviewed full commit ID on main
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  source-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      TOOL_VERSION: '1.1.0'
+      # Deliberately unusable until the release maintainer supplies the digest.
+      TOOL_SHA256: 'REPLACE_WITH_APPROVED_64_HEX_SHA256'
+      TOOL_URL: 'https://registry.npmjs.org/@ehven/git-release-guardrails/-/git-release-guardrails-1.1.0.tgz'
+    steps:
+      - name: Require the reviewed dispatch commit and approved artifact pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$EXPECTED_SHA"
+          [[ "$TOOL_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$TOOL_SHA256" != "$(printf '%064d' 0)" ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - name: Require supported runtime and Git
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(node --version)" = v24.19.0
+          # Review the runner's actual Git version; this example pins the tested one.
+          test "$(git --version)" = 'git version 2.56.1'
+      - name: Download, verify and install the exact approved artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          tool="$(mktemp -d "$RUNNER_TEMP/grg.XXXXXXXX")"
+          cd "$tool"
+          curl --proto '=https' --fail --silent --show-error --max-time 60 --max-filesize 10485760 \
+            --output package.tgz "$TOOL_URL"
+          printf '%s  package.tgz\n' "$TOOL_SHA256" | sha256sum --check --status
+          : > "$tool/user.npmrc"
+          : > "$tool/global.npmrc"
+          NPM_CONFIG_USERCONFIG="$tool/user.npmrc" NPM_CONFIG_GLOBALCONFIG="$tool/global.npmrc" \
+            NPM_CONFIG_CACHE="$tool/cache" npm install --offline --ignore-scripts --no-audit --no-fund --no-package-lock \
+            --prefix "$tool/install" "$tool/package.tgz"
+          printf 'GRG_ENTRY=%s\n' "$tool/install/node_modules/@ehven/git-release-guardrails/bin/git-release-guardrails.mjs" >> "$GITHUB_ENV"
+      - name: Validate the actual checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Configuration and wrapper must be trusted, reviewed and tracked.
+          bash "$GITHUB_WORKSPACE/examples/ci/deployment-gate.sh" \
+            "$(command -v node)" "$GRG_ENTRY" "$TOOL_VERSION" \
+            "$GITHUB_WORKSPACE/.git-release-guardrails.json" "$GITHUB_WORKSPACE" \
+            main "$EXPECTED_SHA" "$GITHUB_REF_NAME" "$GITHUB_SHA"
+      # Deliberately no deploy step. A separate authorized deployment must recheck
+      # its actual checkout/build inputs immediately before use.

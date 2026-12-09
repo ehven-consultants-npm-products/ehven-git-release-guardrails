@@ -195,3 +195,48 @@ test('backup command selection rejects irrelevant flags, malformed limits and in
   const bounded = f.invoke('backup', '--config', f.file, '--cwd', f.root, '--directory', 'new', '--timeout-ms', '30001', '--json');
   assert.equal(bounded.status, 1); assert.equal(JSON.parse(bounded.stderr).error.code, 'ERR_INPUT');
 });
+
+test('config validate checks the same bounded parser without Git, repository access or raw config output', t => {
+  const f = fixture(t), before = f.git('show-ref'), bytes = readFileSync(f.file);
+  const invoke = (...args) => spawnSync(process.execPath, [cli, ...args], {
+    cwd: f.directory, env: { PATH: '/nonexistent' }, encoding: 'utf8', timeout: 5000,
+  });
+  const valid = invoke('config', 'validate', '--config', 'config.json', '--json');
+  assert.equal(valid.status, 0, valid.stderr); assert.equal(valid.stderr, '');
+  assert.deepEqual(JSON.parse(valid.stdout), { schemaVersion: 1, ok: true, command: 'config validate',
+    result: { valid: true, configSchemaVersion: 1, repositoryChecked: false, networkAccess: false, refMutations: false } });
+  const human = invoke('config', 'validate', '--config', f.file);
+  assert.equal(human.status, 0, human.stderr);
+  assert.match(human.stdout, /Repository and remote not checked/);
+  assert.equal(invoke('config', 'validate', '--help').status, 0);
+  assert.equal(f.git('show-ref'), before); assert.deepEqual(readFileSync(f.file), bytes);
+  assert.equal(f.git('status', '--porcelain'), '');
+  for (const args of [['config'], ['config', 'validate'], ['config validate', '--config', f.file],
+    ['config', 'validate', '--config', f.file, '--cwd', f.root],
+    ['config', 'validate', '--config', f.file, '--live'],
+    ['config', 'validate', '--config', f.file, '--directory', 'new'],
+    ['config', 'validate', '--config', f.file, '--config', f.file],
+    ['config', 'validate', '--config', f.file, 'extra']]) {
+    const invalid = invoke(...args, '--json');
+    assert.equal(invalid.status, 2, invalid.stderr); assert.equal(invalid.stdout, '');
+    assert.equal(JSON.parse(invalid.stderr).error.code, 'ERR_CLI_USAGE');
+  }
+  for (const [value, code] of [
+    ['{"schemaVersion":1,"schemaVersion":1}', 'ERR_CONFIG_JSON'],
+    [JSON.stringify({ ...f.config, schemaVersion: 2 }), 'ERR_CONFIG_SCHEMA'],
+    [JSON.stringify({ ...f.config, expectedRemoteUrls: ['https://user:do-not-print@example.test/repo.git'] }), null],
+    [' '.repeat(1024 * 1024 + 1), 'ERR_CONFIG_LIMIT'],
+  ]) {
+    writeFileSync(f.file, value);
+    const invalid = invoke('config', 'validate', '--config', f.file, '--json');
+    assert.equal(invalid.status, 1, invalid.stderr); assert.equal(invalid.stdout, '');
+    const error = JSON.parse(invalid.stderr);
+    assert.equal(error.ok, false); assert.match(error.error.code, /^ERR_/);
+    if (code) assert.equal(error.error.code, code);
+    assert.doesNotMatch(invalid.stderr, /do-not-print/);
+  }
+  const link = join(f.directory, 'config-link.json'); symlinkSync(f.file, link);
+  const refused = invoke('config', 'validate', '--config', link, '--json');
+  assert.equal(refused.status, 1); assert.equal(JSON.parse(refused.stderr).error.code, 'ERR_CONFIG_FILE');
+  assert.equal(f.git('show-ref'), before);
+});

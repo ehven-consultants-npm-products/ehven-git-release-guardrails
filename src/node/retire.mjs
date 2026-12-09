@@ -292,3 +292,53 @@ export async function recoverRetirement(input) {
     });
   });
 }
+
+/** Internal CLI diagnostic: inspect the recorded states without taking a write
+ * lock, pushing, updating original refs, or writing in the backup directory.
+ * Backup verification creates and removes a private temporary proof repository.
+ */
+export async function inspectRecovery(input, { live = false } = {}) {
+  return guarded(async () => {
+    const ctx = parameters(input);
+    const journal = await readJournal(ctx.directory, ctx.expectedPlanId);
+    const after = finalRefs(journal.state);
+    const initial = await current(ctx);
+    const common = await commonDirectory(ctx, initial.state);
+    const lockPath = join(common, 'ehven-retirement.lock');
+    async function lockPresence() {
+      try { await lstat(lockPath); return 'present'; }
+      catch (error) { if (error.code === 'ENOENT') return 'absent'; throw error; }
+    }
+    const lock = await lockPresence();
+    const destination = writeDestination(initial);
+    const phase = localPhase(initial.state, journal.state, after);
+    const local = same(journal.state.refs, after) ? 'unchanged' : phase;
+    const verified = await verifyRetirementBackup({ directory: journal.directory, ...ctx.backupOptions });
+    if (verified.bundleSha256 !== journal.backupSha256) fail('ERR_RETIREMENT_BACKUP', 'The backup digest differs from the journal.');
+    await assertBackupCoversRetirement(journal.directory, journal.state, journal.backupSha256, ctx.signal);
+    const fresh = await current(ctx);
+    if (!same(initial.state, fresh.state) || await commonDirectory(ctx, fresh.state) !== common) {
+      fail('ERR_RETIREMENT_CHANGED', 'The source changed during recovery inspection.');
+    }
+    let remote = 'not-checked', status = 'local-inspected';
+    if (live) {
+      const observed = await remotePhase(ctx, fresh, destination, journal.state, after);
+      remote = same(journal.state.refs.tracking, after.tracking) ? 'unchanged' : observed;
+      if (local === 'after' && remote === 'before') {
+        fail('ERR_RETIREMENT_CHANGED', 'Local completion disagrees with live refs. Preserve the backup and inspect before retrying.');
+      }
+      status = local !== 'before' && remote !== 'before' ? 'completed'
+        : remote === 'after' ? 'remote-complete-local-pending' : 'prepared';
+    }
+    const final = await current(ctx);
+    if (!same(initial.state, final.state) || await commonDirectory(ctx, final.state) !== common
+        || !same(journal, await readJournal(ctx.directory, ctx.expectedPlanId))
+        || lock !== await lockPresence()) {
+      fail('ERR_RETIREMENT_CHANGED', 'The source, journal or observed lock changed during recovery inspection.');
+    }
+    await assertBackupCoversRetirement(journal.directory, journal.state, journal.backupSha256, ctx.signal);
+    return { inspectionOnly: true, status, localPhase: local, remotePhase: remote,
+      journalVerified: true, backupVerified: true, lockPresence: lock,
+      recoveryAuthorized: false, networkAccess: live, sourceRefMutations: false, remoteRefMutations: false };
+  });
+}

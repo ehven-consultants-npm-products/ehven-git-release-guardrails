@@ -1,0 +1,132 @@
+.TH EHVEN-GIT-RELEASE-GUARDRAILS 1 "December 2026" "Git Release Guardrails CLI" "User Commands"
+.SH NAME
+ehven-git-release-guardrails \- policy-governed Git branch retirement, verified backups and recovery
+.SH SYNOPSIS
+.B ehven-git-release-guardrails
+.I command
+.RI [ options ]
+.SH DESCRIPTION
+Use trusted repository checkouts and independently reviewed configuration.
+Preview and diagnostic commands do not authorize changes.
+The apply and recover commands can retire committed branches.
+Remote and local transactions are separate; there is no automatic rollback.
+.SH COMMANDS
+.TP
+.B config init
+Generate an unapproved configuration proposal. Requires \-\-repository, \-\-integration-branch and \-\-permanent. Optional \-\-remote (default origin) and \-\-cwd. No file is written; expectedRemoteUrls is empty.
+.TP
+.B config validate
+Validate the bounded JSON configuration with \-\-config. No repository or network inspection.
+.TP
+.B validate-deployment
+Check the actual local checkout using \-\-config, \-\-target and \-\-expect-sha. Optional \-\-cwd and paired \-\-ci-branch and \-\-ci-sha. No deployment, remote freshness or CI attestation.
+.TP
+.B doctor
+Check runtime, configuration and existing preview. Use \-\-config and optionally \-\-cwd or \-\-live. No authorization, backup verification or atomic-push capability check.
+.TP
+.B explain
+Explain protected branches, integration basis and alignment in an accepted preview. Use \-\-config and optionally \-\-cwd or \-\-live. Refused preview returns its first error without partial candidates.
+.TP
+.B preview
+Use \-\-config and optionally \-\-cwd or \-\-live. Live preview compares approved remote advertisements and supplies the exact reviewed-plan identifier.
+.TP
+.B backup
+Create and verify a new backup outside the source and Git directory. Requires \-\-config and \-\-directory; optional \-\-cwd and backup limits.
+.TP
+.B verify-backup
+Verify an existing backup by isolated temporary restoration. Requires \-\-directory; optional backup limits.
+.TP
+.B restore-backup
+Restore verified history into a new bare repository. Requires \-\-directory and new \-\-destination; optional backup limits.
+.TP
+.B apply
+Retire the exact reviewed live plan. Requires \-\-config, \-\-expect-plan and new \-\-directory; optional \-\-cwd, backup limits and paired HTTPS authorization. Creates verified backup and journal before changes.
+.TP
+.B recover
+Continue the exact recorded operation. Requires \-\-config, \-\-expect-plan and existing \-\-directory; optional \-\-cwd, backup limits and paired HTTPS authorization.
+.TP
+.B recovery inspect
+Inspect journal, backup, local phase and observed lock presence without executing recovery. Requires \-\-config, \-\-expect-plan and existing \-\-directory; optional \-\-cwd, backup limits and \-\-live. Live compares approved remote states. Backup proof uses a private temporary repository.
+.SH OPTIONS
+.TP
+.B \-\-help
+Show help alone or with a recognized command.
+.TP
+.B \-\-version
+Show package version; use alone.
+.TP
+.B \-\-config FILE
+SchemaVersion 1 regular JSON file, at most 1 MiB; final symlinks refused.
+.TP
+.B \-\-cwd ROOT
+Repository root; defaults to invocation directory.
+.TP
+.B \-\-json
+Success envelope on stdout; refusal envelope on stderr.
+.TP
+.B \-\-live
+Explicitly request read-only remote advertisements.
+.TP
+.B \-\-https-auth-endpoint URL
+Exact approved HTTPS endpoint. Pair with \-\-https-auth-env NAME. Valid only with live preview/doctor/explain/recovery inspect or apply/recover.
+.TP
+.B \-\-https-auth-env NAME
+Environment variable containing scoped Basic or Bearer authorization. Never put authorization values directly on the command line.
+.TP
+.B \-\-expect-plan ID
+Full original reviewed live plan ID.
+.TP
+.B \-\-directory DIR
+New backup directory or existing backup input, depending on command.
+.TP
+.B \-\-destination NEW
+New bare restore directory.
+.TP
+.B \-\-timeout-ms N
+Backup stage deadline, 1 to 30000 milliseconds (default 30000).
+.TP
+.B \-\-max-backup-bytes N
+Bundle limit, 1024 to 1073741824 bytes (default 268435456).
+.TP
+.B \-\-repository ID
+Explicit repository identity.
+.TP
+.B \-\-integration-branch BRANCH
+Explicit integration branch.
+.TP
+.B \-\-permanent JSON_ARRAY
+Complete explicitly designated permanent branch list.
+.TP
+.B \-\-remote NAME
+Remote name (default origin).
+.TP
+.B \-\-target BRANCH
+Explicit configured permanent deployment target.
+.TP
+.B \-\-expect-sha SHA
+Independently selected full expected commit ID.
+.TP
+.B \-\-ci-branch BRANCH
+Caller-asserted CI branch; pair with \-\-ci-sha.
+.TP
+.B \-\-ci-sha SHA
+Caller-asserted CI commit; pair with \-\-ci-branch.
+.SH EXIT STATUS
+0 success; 1 operational refusal or failure; 2 invalid invocation;
+130 interrupted by SIGINT; 143 interrupted by SIGTERM.
+.SH SAFETY
+Backups preserve ref-reachable Git history, not working files, configuration,
+reflogs, unreachable objects, external LFS data or submodule worktrees.
+Git remote leases protect deleted refs; unchanged permanent refs are not
+locked by a standard push. Source and remote state may change between
+observations. Preserve the original package version, journal and backup
+until recovery is resolved. Never remove a lock solely on diagnostic presence.
+No diagnostic output constitutes execution authorization.
+.SH SEE ALSO
+.BR git (1),
+.BR git-bundle (1),
+.BR git-push (1),
+.BR git-update-ref (1)
+.PP
+See the versioned package README for full contracts, operational limitations
+and exact permitted flags for each command.

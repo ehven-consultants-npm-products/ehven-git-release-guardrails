@@ -30,6 +30,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: ${{ matrix.node }}
+          package-manager-cache: false
       - name: Select OpenSSL for the local TLS fixture
         if: runner.os == 'macOS'
         shell: bash
@@ -39,16 +40,122 @@ jobs:
           node --version
           git --version
           openssl version
-      # No install: this development candidate has no npm dependencies.
-      - run: npm test
+      - name: Obtain exact prior released artifact for compatibility checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          baseline_dir="$(mktemp -d "$RUNNER_TEMP/grg-v1.0.XXXXXXXX")"
+          baseline="$baseline_dir/git-release-guardrails-1.0.0.tgz"
+          curl --proto '=https' --fail --silent --show-error --max-time 60 --max-filesize 1048576 \
+            --output "$baseline" 'https://registry.npmjs.org/@ehven/git-release-guardrails/-/git-release-guardrails-1.0.0.tgz'
+          printf '%s  %s\n' '001facacb7861bfb3b2e14d7389ac9e4b3dcee8929a9f5d48ddca8912480b87c' "$baseline" | shasum -a 256 -c
+          printf 'GRG_V1_BASELINE_TARBALL=%s\n' "$baseline" >> "$GITHUB_ENV"
+      - name: Require complete cumulative and cross-version tests
+        env:
+          GRG_REQUIRE_BASELINE: '1'
+        run: npm test
+  native-assets:
+    name: Verify native completion and manual assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - name: Install test-only tools on disposable runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends zsh fish groff
+          zsh --version
+          fish --version
+          groff --version
+      - name: Require native shell and manual verification
+        env:
+          GRG_REQUIRE_NATIVE_TOOLS: '1'
+        run: node --test test/completions.test.mjs
+  installed-types:
+    name: Verify installed TypeScript consumer contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - name: Obtain exact prior released artifact for compatibility checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          baseline_dir="$(mktemp -d "$RUNNER_TEMP/grg-v1.0.XXXXXXXX")"
+          baseline="$baseline_dir/git-release-guardrails-1.0.0.tgz"
+          curl --proto '=https' --fail --silent --show-error --max-time 60 --max-filesize 1048576 \
+            --output "$baseline" 'https://registry.npmjs.org/@ehven/git-release-guardrails/-/git-release-guardrails-1.0.0.tgz'
+          printf '%s  %s\n' '001facacb7861bfb3b2e14d7389ac9e4b3dcee8929a9f5d48ddca8912480b87c' "$baseline" | shasum -a 256 -c
+          printf 'GRG_V1_BASELINE_TARBALL=%s\n' "$baseline" >> "$GITHUB_ENV"
+      - name: Obtain and verify exact test-only compiler artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          compiler="$(mktemp -d "$RUNNER_TEMP/grg-typescript.XXXXXXXX")"
+          : > "$compiler/user.npmrc"
+          : > "$compiler/global.npmrc"
+          cd "$compiler"
+          curl --proto '=https' --fail --silent --show-error --max-time 60 --max-filesize 16777216 \
+            --output typescript-5.9.3.tgz 'https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz'
+          # Exact SRI independently corroborated in two versioned upstream lockfiles.
+          node --input-type=module -e 'import fs from "node:fs"; import crypto from "node:crypto"; const sri="sha512-"+crypto.createHash("sha512").update(fs.readFileSync("typescript-5.9.3.tgz")).digest("base64"); if(sri!=="sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==")process.exit(1); console.log("Pinned TypeScript artifact integrity verified.");'
+          NPM_CONFIG_USERCONFIG="$compiler/user.npmrc" NPM_CONFIG_GLOBALCONFIG="$compiler/global.npmrc" \
+            NPM_CONFIG_CACHE="$compiler/cache" npm install --offline \
+            --ignore-scripts --no-audit --no-fund --no-package-lock --prefix "$compiler/install" "$compiler/typescript-5.9.3.tgz"
+          printf 'GRG_TSC_ENTRY=%s\n' "$compiler/install/node_modules/typescript/bin/tsc" >> "$GITHUB_ENV"
+      - name: Compile actual installed package consumer contracts
+        run: node scripts/check-installed-types.mjs
+  workload:
+    name: Verify installed workload budgets and uninstall
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - name: Obtain exact prior released artifact for compatibility checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          baseline_dir="$(mktemp -d "$RUNNER_TEMP/grg-v1.0.XXXXXXXX")"
+          baseline="$baseline_dir/git-release-guardrails-1.0.0.tgz"
+          curl --proto '=https' --fail --silent --show-error --max-time 60 --max-filesize 1048576 \
+            --output "$baseline" 'https://registry.npmjs.org/@ehven/git-release-guardrails/-/git-release-guardrails-1.0.0.tgz'
+          printf '%s  %s\n' '001facacb7861bfb3b2e14d7389ac9e4b3dcee8929a9f5d48ddca8912480b87c' "$baseline" | shasum -a 256 -c
+          printf 'GRG_V1_BASELINE_TARBALL=%s\n' "$baseline" >> "$GITHUB_ENV"
+      - name: Compare installed baseline and candidate against fixed workload budgets
+        run: node scripts/check-installed-workload.mjs
   required:
     name: Required checks
     if: always()
-    needs: [verify]
+    needs: [verify, native-assets, installed-types, workload]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Require portable checks
         env:
           VERIFY: ${{ needs.verify.result }}
-        run: test "$VERIFY" = success
+          NATIVE: ${{ needs.native-assets.result }}
+          TYPES: ${{ needs.installed-types.result }}
+          WORKLOAD: ${{ needs.workload.result }}
+        run: test "$VERIFY" = success && test "$NATIVE" = success && test "$TYPES" = success && test "$WORKLOAD" = success

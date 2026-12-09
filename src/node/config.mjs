@@ -1,9 +1,10 @@
-import { open, constants } from 'node:fs/promises';
+import { open, constants, realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fields, text, list, branch, branchList, objectId } from '../validation.mjs';
-import { assertRemoteDestinations } from '../remote.mjs';
+import { assertRemoteDestinations, normalizeRemoteUrl } from '../remote.mjs';
 import { DEFAULT_TEMPORARY_PREFIXES } from '../plan.mjs';
 import { fail } from '../errors.mjs';
+import { gitReader } from './process.mjs';
 
 const MAX_BYTES = 1024 * 1024;
 
@@ -107,4 +108,54 @@ export async function readRetirementConfig(file, input = {}) {
     try { await handle?.close(); }
     catch { fail('ERR_CONFIG_FILE', 'Configuration file could not be closed.'); }
   }
+}
+
+/** Internal CLI proposal, intentionally invalid until destinations are reviewed.
+ * Never create a config file, infer permanent branches, or trust a remote.
+ */
+export async function proposeRetirementConfig(input) {
+  const options = fields(input, ['cwd', 'repository', 'integrationBranch', 'permanent', 'remote', 'signal'], 'Configuration proposal options');
+  const cwd = text(options.cwd, 'Repository root', 4096);
+  const signal = options.signal;
+  if (signal !== undefined && !(signal instanceof AbortSignal)) fail('ERR_INPUT', 'Supply a valid AbortSignal.');
+  cancelled(signal);
+  // Use the existing schema validator for policy fields before invoking Git.
+  // The reserved placeholder is only for internal validation, never output or contacted.
+  const data = configuration({ schemaVersion: 1, repository: options.repository,
+    expectedRemoteUrls: ['https://example.invalid/placeholder.git'], remote: options.remote,
+    integrationBranch: options.integrationBranch, permanent: options.permanent });
+  let root;
+  try { root = await realpath(resolve(cwd)); }
+  catch { fail('ERR_REPOSITORY_PATH', 'The supplied repository root is unavailable.'); }
+  const deadline = AbortSignal.timeout(data.timeoutMs);
+  const run = gitReader({ cwd: root, timeoutMs: data.timeoutMs, maxOutputBytes: data.maxOutputBytes,
+    signal: signal ? AbortSignal.any([deadline, signal]) : deadline });
+  const line = value => value.endsWith('\n') ? value.slice(0, -1) : value;
+  if (line((await run(['rev-parse', '--is-inside-work-tree'])).stdout) !== 'true'
+      || line((await run(['rev-parse', '--is-bare-repository'])).stdout) !== 'false') fail('ERR_REPOSITORY', 'Require a non-bare Git working tree.');
+  let top;
+  try { top = await realpath(line((await run(['rev-parse', '--show-toplevel'])).stdout)); }
+  catch (error) { if (error.code?.startsWith('ERR_')) throw error; fail('ERR_REPOSITORY_PATH', 'The Git working tree root is unavailable.'); }
+  if (top !== root) fail('ERR_REPOSITORY_ROOT', 'Run configuration initialization from the repository root.');
+
+  async function endpoint(args) {
+    const raw = line((await run(args)).stdout);
+    if (!raw || raw.includes('\n')) fail('ERR_REMOTE_DESTINATION', 'Require one effective fetch and one effective push endpoint.');
+    normalizeRemoteUrl(raw); // Reject unsafe syntax; retain exact transport spelling.
+    return raw;
+  }
+  async function observe() {
+    const attached = await run(['symbolic-ref', '--quiet', '--short', 'HEAD'], [0, 1]);
+    const currentBranch = attached.status === 1 ? null : branch(line(attached.stdout), 'Current branch');
+    const fetchUrl = await endpoint(['remote', 'get-url', '--all', data.remote]);
+    const pushUrl = await endpoint(['remote', 'get-url', '--push', '--all', data.remote]);
+    return { currentBranch, fetchUrl, pushUrl };
+  }
+  const observed = await observe();
+  if (JSON.stringify(observed) !== JSON.stringify(await observe())) fail('ERR_INSPECTION_CHANGED', 'Git configuration or current branch changed during proposal generation.');
+  cancelled(signal);
+  return { proposalOnly: true, requiresReview: true, validConfiguration: false,
+    observed, configuration: { schemaVersion: 1, ...data, expectedRemoteUrls: [] },
+    repositoryReadinessChecked: false, remoteFreshness: 'not-checked',
+    networkAccess: false, refMutations: false, configurationWritten: false };
 }
