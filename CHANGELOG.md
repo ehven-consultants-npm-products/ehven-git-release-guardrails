@@ -6,6 +6,8 @@
 
 - Add read-only `validate-deployment` against an explicitly expected checkout commit and configured permanent target, with paired caller-asserted CI identity, effective destination validation and fail-closed inspection boundaries.
 
+- Add read-only `doctor` runtime/configuration/preview diagnostics, optional live advertisement checks, counts and explicit unchecked execution gates.
+
 ## 1.0.0
 
 - Portable guards for retirement planning, remote identity and deployment source checks.

@@ -4,11 +4,13 @@ import { resolve } from 'node:path';
 import metadata from '../package.json' with { type: 'json' };
 import { inspectRetirements, validateLiveRetirement, readRetirementConfig, createRetirementBackup, verifyRetirementBackup, restoreRetirementBackup, applyRetirement, recoverRetirement } from '../src/node/index.mjs';
 import { inspectDeploymentSource } from '../src/node/deployment.mjs';
+import { diagnoseRetirement } from '../src/node/doctor.mjs';
 import { GitReleaseGuardError } from '../src/errors.mjs';
 
-const commands = ['preview', 'backup', 'verify-backup', 'restore-backup', 'apply', 'recover', 'config validate', 'validate-deployment'];
+const commands = ['preview', 'backup', 'verify-backup', 'restore-backup', 'apply', 'recover', 'config validate', 'validate-deployment', 'doctor'];
 const help = `Usage: ehven-git-release-guardrails config validate --config FILE [--json]
        ehven-git-release-guardrails validate-deployment --config FILE --target BRANCH --expect-sha SHA [--cwd ROOT] [--ci-branch BRANCH --ci-sha SHA] [--json]
+       ehven-git-release-guardrails doctor --config FILE [--cwd ROOT] [--live] [--json]
        ehven-git-release-guardrails preview --config FILE [--cwd ROOT] [--live] [--json]
        ehven-git-release-guardrails backup --config FILE --directory NEW [--cwd ROOT] [--json]
        ehven-git-release-guardrails verify-backup --directory DIR [--json]
@@ -18,6 +20,9 @@ const help = `Usage: ehven-git-release-guardrails config validate --config FILE 
        ehven-git-release-guardrails --help
        ehven-git-release-guardrails --version
 
+Doctor checks runtime, configuration and the existing retirement preview.
+--live additionally checks remote advertisements. No execution authorization,
+backup verification or atomic-push capability check is provided.
 Validate-deployment checks the actual local checkout against a configured
 permanent target and explicit full commit ID. No deployment or remote query.
 Detached HEAD requires explicitly supplied CI branch and commit assertions.
@@ -87,18 +92,19 @@ try {
     if (!commands.includes(command)) usage();
     const configurationOnly = command === 'config validate';
     const deployment = command === 'validate-deployment';
+    const diagnostic = command === 'doctor';
     const execution = command === 'apply' || command === 'recover';
     const hasSource = ['preview', 'backup', 'apply', 'recover'].includes(command);
     const allowed = configurationOnly ? ['config', 'json']
       : deployment ? ['config', 'cwd', 'target', 'expect-sha', 'ci-branch', 'ci-sha', 'json']
-      : command === 'preview' ? ['config', 'cwd', 'json', 'live', 'https-auth-endpoint', 'https-auth-env']
+      : (command === 'preview' || diagnostic) ? ['config', 'cwd', 'json', 'live', 'https-auth-endpoint', 'https-auth-env']
       : command === 'backup' ? ['config', 'cwd', 'directory', 'json', 'timeout-ms', 'max-backup-bytes']
       : command === 'verify-backup' ? ['directory', 'json', 'timeout-ms', 'max-backup-bytes']
       : execution ? ['config', 'cwd', 'directory', 'json', 'timeout-ms', 'max-backup-bytes', 'expect-plan', 'https-auth-endpoint', 'https-auth-env']
       : ['directory', 'destination', 'json', 'timeout-ms', 'max-backup-bytes'];
     if (Object.keys(values).some(name => !allowed.includes(name))) usage();
-    if (((hasSource || configurationOnly || deployment) && !values.config) || (execution && !values['expect-plan'])
-        || (!configurationOnly && !deployment && command !== 'preview' && !values.directory) || (command === 'restore-backup' && !values.destination)) usage();
+    if (((hasSource || configurationOnly || deployment || diagnostic) && !values.config) || (execution && !values['expect-plan'])
+        || (!configurationOnly && !deployment && !diagnostic && command !== 'preview' && !values.directory) || (command === 'restore-backup' && !values.destination)) usage();
     if (deployment && (!values.target || !values['expect-sha']
         || ((values['ci-branch'] !== undefined || values['ci-sha'] !== undefined) && (!values['ci-branch'] || !values['ci-sha'])))) usage();
     const authEndpoint = values['https-auth-endpoint'], authEnv = values['https-auth-env'];
@@ -119,6 +125,9 @@ try {
     if (configurationOnly) {
       await readRetirementConfig(values.config, { signal: controller.signal });
       result = { valid: true, configSchemaVersion: 1, repositoryChecked: false, networkAccess: false, refMutations: false };
+    } else if (diagnostic) {
+      result = await diagnoseRetirement({ configFile: values.config, cwd: resolve(values.cwd ?? process.cwd()),
+        live: values.live === true, httpsAuthorization, signal: controller.signal });
     } else if (deployment) {
       const config = await readRetirementConfig(values.config, { signal: controller.signal });
       result = await inspectDeploymentSource(config, { cwd: resolve(values.cwd ?? process.cwd()), target: values.target,
@@ -139,6 +148,11 @@ try {
     if (json) process.stdout.write(JSON.stringify({ schemaVersion: 1, ok: true, command, result }) + '\n');
     else if (configurationOnly) {
       process.stdout.write('Configuration valid (schemaVersion 1). Repository and remote not checked. No network or ref changes.\n');
+    } else if (diagnostic) {
+      process.stdout.write(`Doctor: Node ${result.runtime.node}, Git ${result.runtime.git} — runtime and configuration passed.\n`);
+      process.stdout.write(`Retirement preview passed; remote freshness: ${result.remoteFreshness}.\n`);
+      process.stdout.write(`Candidates: ${result.counts.localRetirements} local, ${result.counts.remoteRetirements} remote; permanent alignments: ${result.counts.localPermanentAlignments}.\n`);
+      process.stdout.write('No execution authorization, backup verification or atomic-push capability check. Review preview before apply. No ref changes.\n');
     } else if (deployment) {
       process.stdout.write(`Deployment source validated: ${result.target} ${result.sha}. Local checkout only; remote freshness and CI attestation not verified. No deployment performed.\n`);
     } else if (command === 'preview') {

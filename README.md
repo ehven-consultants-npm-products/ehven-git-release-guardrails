@@ -70,6 +70,33 @@ checkout and configuration. JSON success identifies target, commit, object
 format, local source type and explicit limitations. No credentials or raw
 Git output are emitted on refusal.
 
+## Repository diagnostics (unreleased)
+
+```sh
+ehven-git-release-guardrails doctor --config /path/to/config.json --cwd /path/to/checkout --json
+ehven-git-release-guardrails doctor --config /path/to/config.json --cwd /path/to/checkout --live --json
+```
+
+Doctor verifies the declared runtime minimums (stable Node 24.19.0 or later
+in the Node 24 line, Git 2.56.1 or later), validates the configuration and
+runs the existing read-only retirement preview. Git version output must be
+a numeric three-component stable version, optionally followed by a
+parenthesized vendor suffix; the version check does not independently
+certify an executable or platform. The default uses cached remote refs only.
+Explicit `--live` reuses the live advertisement checks and supports the same
+paired HTTPS authorization flags as preview. A successful diagnostic reports
+runtime versions, completed stages, candidate counts and remote freshness.
+It omits the plan, plan ID, paths, endpoint URLs and review evidence.
+
+Doctor stops at the first refusal and retains the ordinary CLI error
+envelope and exit codes; it does not report a partial pass as success.
+A diagnostic pass means preview checks passed, not that execution is
+authorized. Backup/journal creation, backup verification, atomic-push
+capability, execution-specific preconditions and actual operation completion
+are not certified. Run and review the normal live preview before apply.
+The existing preview's trusted checkout, filesystem and concurrency
+limitations still apply. No refs are changed.
+
 ## Portable API
 
 The intended ESM entrypoint exports `planRetirements`,
