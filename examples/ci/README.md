@@ -13,7 +13,8 @@ as a local deterministic gate, not an authorization system or deployment engine.
 - Pin the exact approved release tarball and SHA-256. Verify the digest before
   installation. Do not use latest, npx downloads, install scripts or registry
   credentials in the gate. The example intentionally fails until the approved
-  v1.1.0 digest is supplied. The release does not exist yet.
+  v1.1.0 digest is supplied. Do not use the registry URL until the exact
+  stable artifact is published and independently verified.
 - The source gate does not authenticate CI identity, verify remote freshness,
   certify ignored/build files, protect against subsequent source changes or
   authorize deployment. Revalidate immediately before the authorized deployment.
@@ -54,6 +55,6 @@ code. For private consumers, checkout authorization and configuration access
 are separate review requirements. Avoid emitting sensitive results in public logs.
 
 The example YAML is not deployed or run against a consumer. Its portable
-wrapper is exercised by test/ci-reference.test.mjs using the development
-candidate and disposable attached/detached checkouts. Final release artifact
+wrapper is exercised by test/ci-reference.test.mjs using the tested package
+source and disposable attached/detached checkouts. Final release artifact
 installation and consumer workflow execution require separate acceptance.

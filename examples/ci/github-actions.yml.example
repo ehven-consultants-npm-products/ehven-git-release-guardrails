@@ -39,6 +39,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.19.0'
+          package-manager-cache: false
       - name: Require supported runtime and Git
         shell: bash
         run: |
@@ -59,7 +60,7 @@ jobs:
           : > "$tool/user.npmrc"
           : > "$tool/global.npmrc"
           NPM_CONFIG_USERCONFIG="$tool/user.npmrc" NPM_CONFIG_GLOBALCONFIG="$tool/global.npmrc" \
-            npm install --offline --ignore-scripts --no-audit --no-fund --no-package-lock \
+            NPM_CONFIG_CACHE="$tool/cache" npm install --offline --ignore-scripts --no-audit --no-fund --no-package-lock \
             --prefix "$tool/install" "$tool/package.tgz"
           printf 'GRG_ENTRY=%s\n' "$tool/install/node_modules/@ehven/git-release-guardrails/bin/git-release-guardrails.mjs" >> "$GITHUB_ENV"
       - name: Validate the actual checkout
