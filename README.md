@@ -6,11 +6,13 @@ source identity. MIT licensed; zero npm runtime dependencies.
 ## Install and preview
 
 ```sh
-npm install --save-dev @ehven/git-release-guardrails
+npm install --save-dev --save-exact @ehven/git-release-guardrails@1.0.0
 npm exec -- ehven-git-release-guardrails --help
 ```
 
-Start with a [retirement configuration](#retirement-cli-and-configuration) for
+The example installs the currently published v1.0.0; the sections marked
+unreleased describe the development candidate, not commands available in that
+release. For the published version use its versioned README. Start with a [retirement configuration](#retirement-cli-and-configuration) for
 the repository. Run `preview` and inspect the result before requesting live
 validation. Use `apply` only with the reviewed plan ID from `preview --live`.
 
@@ -183,7 +185,7 @@ A valid configuration is not execution authorization.
 
 ## CI/CD reference integrations (unreleased)
 
-See [CI/CD reference integrations](examples/ci/README.md) for a portable
+See [CI/CD reference integrations](https://github.com/ehven-consultants-npm-products/ehven-git-release-guardrails/tree/8f605bd20fd328b14b33c0cb0c7edff263f0ce57/examples/ci) in the versioned source checkout (not included in the npm tarball) for a portable
 deployment-source gate and an inert GitHub Actions example. These reuse
 the new CLI commands, pin the exact approved tool version/artifact, and
 perform no deployment or authorization. The workflow example intentionally
@@ -219,6 +221,138 @@ Maintainers regenerate completion files with
 `node scripts/generate-completions.mjs` in the source checkout.
 The test suite checks their exact parity with shared CLI command definitions
 and command/option coverage in the manual.
+
+## CLI command and JSON reference
+
+Use command-first syntax. All commands accept only the flags in this table;
+`--help` alone or with a recognized command prints help. Use `--version`
+alone. Neither help nor version emits a JSON envelope. Values for named
+options follow the flag; repeated flags and extra positionals are refused.
+
+| Command | Accepted flags |
+| --- | --- |
+| `preview` | `--config`, `--cwd`, `--json`, `--live`, `--https-auth-endpoint`, `--https-auth-env` |
+| `backup` | `--config`, `--cwd`, `--directory`, `--json`, `--timeout-ms`, `--max-backup-bytes` |
+| `verify-backup` | `--directory`, `--json`, `--timeout-ms`, `--max-backup-bytes` |
+| `restore-backup` | `--directory`, `--destination`, `--json`, `--timeout-ms`, `--max-backup-bytes` |
+| `apply` | `--config`, `--cwd`, `--directory`, `--json`, `--timeout-ms`, `--max-backup-bytes`, `--expect-plan`, `--https-auth-endpoint`, `--https-auth-env` |
+| `recover` | `--config`, `--cwd`, `--directory`, `--json`, `--timeout-ms`, `--max-backup-bytes`, `--expect-plan`, `--https-auth-endpoint`, `--https-auth-env` |
+| `config validate` | `--config`, `--json` |
+| `validate-deployment` | `--config`, `--cwd`, `--target`, `--expect-sha`, `--ci-branch`, `--ci-sha`, `--json` |
+| `doctor` | `--config`, `--cwd`, `--json`, `--live`, `--https-auth-endpoint`, `--https-auth-env` |
+| `recovery inspect` | `--config`, `--cwd`, `--directory`, `--json`, `--timeout-ms`, `--max-backup-bytes`, `--expect-plan`, `--live`, `--https-auth-endpoint`, `--https-auth-env` |
+| `explain` | `--config`, `--cwd`, `--json`, `--live`, `--https-auth-endpoint`, `--https-auth-env` |
+| `config init` | `--repository`, `--integration-branch`, `--permanent`, `--remote`, `--cwd`, `--json` |
+
+Required arguments appear in the command examples and synopsis. For
+`config init`, explicitly supply repository, integration branch and permanent
+JSON array. For `validate-deployment`, supply config, target and expected
+full SHA; the two CI flags must be supplied together and are mandatory
+for detached HEAD. For `apply`, `recover` and `recovery inspect`, supply
+config, directory and original reviewed plan ID. Backup and verification
+require directory; backup also requires config, restoration also requires a
+new destination. All other preview/diagnostic commands require config.
+`--cwd` defaults to the invocation directory. HTTPS authorization flags
+must be paired and are allowed only on live requests or apply/recover.
+Backup limit flags are separate from config inspection limits. A syntactically
+allowed flag combination is not necessarily a valid invocation.
+
+### JSON contract for the six new commands
+
+All use the version 1 CLI success/error envelopes documented below. Field
+names are exact; booleans described as false or true are literal values.
+No success report grants authorization. Consumers must check exit status
+and envelope identity, not merely a truthy result or absence of stderr.
+
+| Command | Success result fields |
+| --- | --- |
+| `config validate` | `valid:true`, `configSchemaVersion:1`, `repositoryChecked:false`, `networkAccess:false`, `refMutations:false`. |
+| `config init` | `proposalOnly:true`, `requiresReview:true`, `validConfiguration:false`, `observed`, `configuration`, `repositoryReadinessChecked:false`, `remoteFreshness:"not-checked"`, `networkAccess:false`, `refMutations:false`, `configurationWritten:false`. |
+| `validate-deployment` | `valid:true`, `target`, `sha`, `objectFormat`, `source`, `repositoryChecked:true`, `remoteDestinationChecked:true`, `remoteFreshness:"not-checked"`, `ciIdentity`, `networkAccess:false`, `refMutations:false`. |
+| `doctor` | `diagnosticOnly:true`, `runtime`, `checks`, `remoteFreshness`, `counts`, live-only `observation`, `executionAuthorized:false`, `backupVerified:false`, `atomicPushCapability:"not-checked"`, `networkAccess`, `refMutations:false`. |
+| `explain` | `explanationOnly:true`, `target`, `objectFormat`, `remoteFreshness`, `branches`, `executionAuthorized:false`, `networkAccess`, `refMutations:false`. |
+| `recovery inspect` | `inspectionOnly:true`, `status`, `localPhase`, `remotePhase`, `journalVerified:true`, `backupVerified:true`, `lockPresence`, `recoveryAuthorized:false`, `networkAccess`, `sourceRefMutations:false`, `remoteRefMutations:false`. |
+
+Nested data and enumerations:
+
+- Configuration proposal: `observed` has `currentBranch` (string or null),
+  `fetchUrl`, `pushUrl`. `configuration` is the schemaVersion 1 object below,
+  with empty expectedRemoteUrls and reviewedHeads. Inspection limits default
+  to 10,000 ms and 4,194,304 bytes. Explicitly approve destinations before
+  saving; never pass the whole success envelope as configuration.
+- Deployment: `target` is the selected branch name; `sha` is the full
+  commit ID; `objectFormat` is `sha1` or `sha256`. `source` is
+  `attached` or `detached-ci-assertion`; `ciIdentity` is
+  `not-supplied` or `caller-asserted`.
+- Doctor: `runtime` contains node, git (numeric version strings), platform
+  and architecture. `checks` contains runtime, configuration,
+  retirementPreview (all "passed") and remoteAdvertisement
+  ("passed" live, "not-requested" otherwise). `counts` contains nonnegative
+  integer localRetirements, remoteRetirements, localPermanentAlignments.
+  The live-only observation contains checkedAt (ISO timestamp),
+  fetchBranchCount, pushBranchCount and distinctEndpointsChecked.
+- Doctor and explain: `remoteFreshness` is `unverified-local-cache`
+  or `matched-live-advertisement`; networkAccess is true only for live
+  verification. Explain target is the full integration commit ID.
+  Each branch record contains scope (remote/local), branch (name),
+  sha (full ID or null for missing local permanent branch), disposition
+  (protected/candidate), reason (permanent-branch/integrated-ancestry/
+  exact-reviewed-head), alignment (none/create/advance). Remote records
+  precede local records, sorted within each scope by string order.
+- Recovery inspection: localPhase is before/after/unchanged; remotePhase
+  also permits not-checked. Status is local-inspected without live checks;
+  with live checks it is prepared, remote-complete-local-pending or
+  completed. LockPresence is present/absent, not process liveness.
+  NetworkAccess is true only for live verification. An unexpected state
+  refuses rather than returning an additional phase. Preserve the original
+  executable, journal and backup until resolution.
+
+### Diagnostic refusal guidance
+
+Existing input, Git, configuration, planner, transport, backup and retirement
+errors remain applicable to reused checks. A failed command returns its first
+refusal, not a partial success or an exhaustive report. Common additional
+diagnostic codes and their interpretation:
+
+| Code | Meaning / action |
+| --- | --- |
+| `ERR_DEPLOYMENT_COMMIT` | Actual HEAD differs from the explicit expected SHA. Stop; independently review the intended revision. |
+| `ERR_DEPLOYMENT_INDEX` | Hidden index flags compromise inspection. Review the checkout separately. |
+| `ERR_DEPLOYMENT_SUBMODULE` | Submodule index entries require a separate source-integrity check. |
+| `ERR_REPOSITORY_PATH`, `ERR_REPOSITORY`, `ERR_REPOSITORY_ROOT` | Source is unavailable or not the required working-tree root. |
+| `ERR_SHALLOW_HISTORY`, `ERR_REPLACED_HISTORY`, `ERR_PARTIAL_HISTORY`, `ERR_EXTERNAL_FILTER`, `ERR_INSPECTION_FS` | Unsupported or uncertain inspection precondition. Investigate rather than bypass. |
+| `ERR_INSPECTION_CHANGED`, `ERR_RETIREMENT_CHANGED` | Observed state changed or disagreed with the recorded plan. Preserve state and review again. |
+| `ERR_NODE_VERSION`, `ERR_GIT_VERSION`, `ERR_PLATFORM` | Doctor cannot establish supported runtime. Verify the executable and environment. |
+| `ERR_GIT_OUTPUT_LIMIT`, `ERR_GIT_TIMEOUT`, `ERR_GIT_START` | Bounded Git subprocess failed. Review limits/environment; do not treat partial output as proof. |
+| `ERR_RETIREMENT_JOURNAL`, `ERR_RETIREMENT_BACKUP`, `ERR_BACKUP_INTEGRITY` | Journal or backup validation failed. Preserve originals and investigate before recovery. |
+
+Use the stable error code, not the message text, for automation. Do not
+automatically retry a consequential command on nonzero exit or interruption.
+The existing live preview, backup and execution contracts remain below.
+
+## Maintenance, support and removal
+
+Ehven Consultants (Ehventerprise LLC) maintains this MIT-licensed package on
+a best-effort basis. Report ordinary defects through the public issue tracker;
+for private support inquiries use [support@ehven.com](mailto:support@ehven.com).
+Report suspected security defects through SECURITY.md instead of public issues.
+There is no guaranteed response time, service-level agreement, fixed release
+cadence or indefinite support commitment. The supported runtime and platform
+scope is the one documented for the installed version; review release notes
+before updating. Retain exact known-good package artifacts, config and verified
+backups while an operation remains unresolved. Never use a new version merely
+to bypass a refusal.
+
+Remove a local npm development installation with
+`npm uninstall --save-dev @ehven/git-release-guardrails` from its consumer
+directory, or a global npm installation with
+`npm uninstall -g @ehven/git-release-guardrails`. Review the resulting
+consumer manifest/lockfile changes. Removal does not delete repository history,
+external policy files, journals or verified backups. Package-local completion
+and manual assets are removed with the package; separately copied assets,
+shell startup entries and MANPATH edits are user-managed. Remove only those
+entries you added for this package, then reload the relevant shell. For other
+distribution channels follow their own uninstall instructions.
 
 ## Portable API
 
@@ -462,8 +596,9 @@ Synthetic fixtures are not a second real consumer or a full security assessment.
 
 ## Retirement CLI and configuration
 
-The installed executable is `ehven-git-release-guardrails`. It supports preview,
-backup, verification, restoration, apply and recovery. Preview uses cached refs
+The installed executable is `ehven-git-release-guardrails`. It supports the
+commands in the reference above, including preview, backup, restoration,
+apply and recovery. Preview uses cached refs
 by default. Pass `--live` for a read-only comparison with the approved remote.
 
 ```sh
@@ -541,7 +676,7 @@ Configuration adds `ERR_CONFIG_FILE`, `ERR_CONFIG_JSON`, `ERR_CONFIG_SCHEMA`,
 `ERR_CLI_FAILURE`. Raw parser/subprocess input is not echoed in refusal messages.
 On POSIX, cancellation/deadlines terminate the subprocess group owned by each
 command, including helpers sharing its output pipes. This is not a control for
-arbitrary daemonized processes. Current executable verification remains Linux.
+arbitrary daemonized processes. Executable verification covers the Linux and macOS environments listed above.
 
 ## Live retirement preview
 

@@ -86,3 +86,12 @@ test('Zsh completion context and rendered manual where tooling is available', t 
     t.diagnostic('manual rendered by groff and required sections verified');
   }
 });
+
+// The shipped README flag table must agree with every command inventory entry.
+test('README command flag reference matches the shared CLI inventory', () => {
+  const readme=readFileSync(path('README.md'),'utf8');
+  for (const c of commands) {
+    const row='| '+String.fromCharCode(96)+c+String.fromCharCode(96)+' | '+commandFlags[c].map(f=>String.fromCharCode(96)+'--'+f+String.fromCharCode(96)).join(', ')+' |';
+    assert.ok(readme.split('\n').includes(row),c);
+  }
+});
