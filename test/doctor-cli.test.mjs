@@ -52,6 +52,7 @@ test('doctor fails closed on invalid configuration, dirty source, missing review
   writeFileSync(join(f.root, 'untracked'), 'keep');
   f.refuse('ERR_DIRTY_SOURCE'); unlinkSync(join(f.root, 'untracked'));
   writeFileSync(f.file, JSON.stringify({ schemaVersion: 2, ...f.config })); f.refuse('ERR_CONFIG_SCHEMA');
+  writeFileSync(f.file, JSON.stringify({ schemaVersion: 1, ...f.config, reviewedHeads: [] })); f.refuse('ERR_UNREVIEWED_WORK');
   writeFileSync(f.file, JSON.stringify({ schemaVersion: 1, ...f.config, expectedRemoteUrls: ['https://wrong.example.test/repo.git'] }));
   f.refuse('ERR_REMOTE_DESTINATION');
   assert.equal(f.git('show-ref'), before);
