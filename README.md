@@ -44,6 +44,32 @@ the existing error envelope and exit-code rules (1 for invalid data, 2 for
 invalid invocation). Only `--config` and optional `--json` are accepted
 for this command; help is available with `config validate --help`.
 
+## Deployment-source validation (unreleased)
+
+```sh
+ehven-git-release-guardrails validate-deployment --config /path/to/config.json \
+  --cwd /path/to/checkout --target main --expect-sha FULL_COMMIT_ID --json
+```
+
+Supply a target explicitly listed among the configuration's permanent branches
+and a full, independently selected expected commit. This local, read-only check
+verifies actual HEAD, attached branch (or explicitly asserted detached CI
+identity), clean Git status and approved effective fetch and push destinations.
+For detached CI, supply both `--ci-branch BRANCH` and `--ci-sha SHA`. These
+are caller assertions, not provider authentication. No network access,
+remote freshness verification, branch-alignment check, build verification or
+deployment is performed. Permanent branch membership is necessary, not proof
+of external deployment authorization.
+
+The check refuses shallow/partial/replaced history, external content filters,
+submodule index entries, and assume-unchanged/skip-worktree entries. It uses
+the bounded Git reader and existing deployment-source guard; snapshots are
+compared for consistency, not locked. Ignored files, filesystem races and
+content outside Git's status contract are not certified. Use a trusted
+checkout and configuration. JSON success identifies target, commit, object
+format, local source type and explicit limitations. No credentials or raw
+Git output are emitted on refusal.
+
 ## Portable API
 
 The intended ESM entrypoint exports `planRetirements`,

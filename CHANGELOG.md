@@ -4,6 +4,8 @@
 
 - Add read-only `config validate --config FILE [--json]` using the existing bounded configuration parser. No Git, network, repository checks or changes; no configuration values echoed.
 
+- Add read-only `validate-deployment` against an explicitly expected checkout commit and configured permanent target, with paired caller-asserted CI identity, effective destination validation and fail-closed inspection boundaries.
+
 ## 1.0.0
 
 - Portable guards for retirement planning, remote identity and deployment source checks.

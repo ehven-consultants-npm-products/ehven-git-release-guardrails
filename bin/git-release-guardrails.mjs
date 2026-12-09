@@ -3,10 +3,12 @@ import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
 import metadata from '../package.json' with { type: 'json' };
 import { inspectRetirements, validateLiveRetirement, readRetirementConfig, createRetirementBackup, verifyRetirementBackup, restoreRetirementBackup, applyRetirement, recoverRetirement } from '../src/node/index.mjs';
+import { inspectDeploymentSource } from '../src/node/deployment.mjs';
 import { GitReleaseGuardError } from '../src/errors.mjs';
 
-const commands = ['preview', 'backup', 'verify-backup', 'restore-backup', 'apply', 'recover', 'config validate'];
+const commands = ['preview', 'backup', 'verify-backup', 'restore-backup', 'apply', 'recover', 'config validate', 'validate-deployment'];
 const help = `Usage: ehven-git-release-guardrails config validate --config FILE [--json]
+       ehven-git-release-guardrails validate-deployment --config FILE --target BRANCH --expect-sha SHA [--cwd ROOT] [--ci-branch BRANCH --ci-sha SHA] [--json]
        ehven-git-release-guardrails preview --config FILE [--cwd ROOT] [--live] [--json]
        ehven-git-release-guardrails backup --config FILE --directory NEW [--cwd ROOT] [--json]
        ehven-git-release-guardrails verify-backup --directory DIR [--json]
@@ -16,6 +18,9 @@ const help = `Usage: ehven-git-release-guardrails config validate --config FILE 
        ehven-git-release-guardrails --help
        ehven-git-release-guardrails --version
 
+Validate-deployment checks the actual local checkout against a configured
+permanent target and explicit full commit ID. No deployment or remote query.
+Detached HEAD requires explicitly supplied CI branch and commit assertions.
 Config validate checks the declarative configuration file without Git, network
 access or repository inspection; success does not establish retirement readiness.
 Preview integrated temporary branches using local Git and cached remote refs.
@@ -63,7 +68,8 @@ try {
       help: { type: 'boolean' }, version: { type: 'boolean' }, directory: { type: 'string' },
       destination: { type: 'string' }, 'timeout-ms': { type: 'string' }, 'max-backup-bytes': { type: 'string' },
       live: { type: 'boolean' }, 'https-auth-endpoint': { type: 'string' }, 'https-auth-env': { type: 'string' },
-      'expect-plan': { type: 'string' },
+      'expect-plan': { type: 'string' }, target: { type: 'string' }, 'expect-sha': { type: 'string' },
+      'ci-branch': { type: 'string' }, 'ci-sha': { type: 'string' },
     } });
     const names = parsed.tokens.filter(token => token.kind === 'option').map(token => token.name);
     if (new Set(names).size !== names.length) throw new Error();
@@ -80,17 +86,21 @@ try {
   } else {
     if (!commands.includes(command)) usage();
     const configurationOnly = command === 'config validate';
+    const deployment = command === 'validate-deployment';
     const execution = command === 'apply' || command === 'recover';
     const hasSource = ['preview', 'backup', 'apply', 'recover'].includes(command);
     const allowed = configurationOnly ? ['config', 'json']
+      : deployment ? ['config', 'cwd', 'target', 'expect-sha', 'ci-branch', 'ci-sha', 'json']
       : command === 'preview' ? ['config', 'cwd', 'json', 'live', 'https-auth-endpoint', 'https-auth-env']
       : command === 'backup' ? ['config', 'cwd', 'directory', 'json', 'timeout-ms', 'max-backup-bytes']
       : command === 'verify-backup' ? ['directory', 'json', 'timeout-ms', 'max-backup-bytes']
       : execution ? ['config', 'cwd', 'directory', 'json', 'timeout-ms', 'max-backup-bytes', 'expect-plan', 'https-auth-endpoint', 'https-auth-env']
       : ['directory', 'destination', 'json', 'timeout-ms', 'max-backup-bytes'];
     if (Object.keys(values).some(name => !allowed.includes(name))) usage();
-    if (((hasSource || configurationOnly) && !values.config) || (execution && !values['expect-plan'])
-        || (!configurationOnly && command !== 'preview' && !values.directory) || (command === 'restore-backup' && !values.destination)) usage();
+    if (((hasSource || configurationOnly || deployment) && !values.config) || (execution && !values['expect-plan'])
+        || (!configurationOnly && !deployment && command !== 'preview' && !values.directory) || (command === 'restore-backup' && !values.destination)) usage();
+    if (deployment && (!values.target || !values['expect-sha']
+        || ((values['ci-branch'] !== undefined || values['ci-sha'] !== undefined) && (!values['ci-branch'] || !values['ci-sha'])))) usage();
     const authEndpoint = values['https-auth-endpoint'], authEnv = values['https-auth-env'];
     let httpsAuthorization;
     if (authEndpoint !== undefined || authEnv !== undefined) {
@@ -109,6 +119,10 @@ try {
     if (configurationOnly) {
       await readRetirementConfig(values.config, { signal: controller.signal });
       result = { valid: true, configSchemaVersion: 1, repositoryChecked: false, networkAccess: false, refMutations: false };
+    } else if (deployment) {
+      const config = await readRetirementConfig(values.config, { signal: controller.signal });
+      result = await inspectDeploymentSource(config, { cwd: resolve(values.cwd ?? process.cwd()), target: values.target,
+        expectedSha: values['expect-sha'], ci: values['ci-branch'] === undefined ? undefined : { branch: values['ci-branch'], sha: values['ci-sha'] }, signal: controller.signal });
     } else if (hasSource) {
       const config = await readRetirementConfig(values.config, { signal: controller.signal });
       const inspection = { ...config, cwd: resolve(values.cwd ?? process.cwd()) };
@@ -125,6 +139,8 @@ try {
     if (json) process.stdout.write(JSON.stringify({ schemaVersion: 1, ok: true, command, result }) + '\n');
     else if (configurationOnly) {
       process.stdout.write('Configuration valid (schemaVersion 1). Repository and remote not checked. No network or ref changes.\n');
+    } else if (deployment) {
+      process.stdout.write(`Deployment source validated: ${result.target} ${result.sha}. Local checkout only; remote freshness and CI attestation not verified. No deployment performed.\n`);
     } else if (command === 'preview') {
       if (result.networkAccess) {
         process.stdout.write(`Preview only. Live advertisements matched at ${result.observation.checkedAt}. No ref changes.\n`);
