@@ -323,7 +323,7 @@ test('verified v1.0.0 installation upgrades to packed candidate and inspects and
   const {artifact,packed,bytes}=p.pack();
   assert.equal(packed.name,metadata.name);assert.equal(packed.version,metadata.version);
   p.installArtifact(baseline);
-  const run=(args,status=0)=>p.call(p.entry,args,f.directory+'/..',status,{PATH:process.env.PATH});
+  const run=(args,status=0)=>p.call(p.entry,args,join(f.directory,'..'),status,{PATH:process.env.PATH});
   // The fixture's operation directory does not exist before apply. Use its parent.
   assert.equal(run(['--version']).stdout.trim(),metadata.name+'@1.0.0');
   const api=()=>JSON.parse(p.call(process.execPath,['--input-type=module','-e',
