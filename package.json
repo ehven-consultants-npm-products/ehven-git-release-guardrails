@@ -42,10 +42,13 @@
     "src",
     "bin",
     "CHANGELOG.md",
-    "SECURITY.md"
+    "SECURITY.md",
+    "completions",
+    "man"
   ],
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "check:completions": "node scripts/generate-completions.mjs --check"
   },
   "bin": {
     "ehven-git-release-guardrails": "bin/git-release-guardrails.mjs"

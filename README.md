@@ -189,6 +189,37 @@ the new CLI commands, pin the exact approved tool version/artifact, and
 perform no deployment or authorization. The workflow example intentionally
 requires final release digest and consumer-specific review before use.
 
+## Shell completions and manual (unreleased)
+
+The npm package includes static Bash, Zsh and Fish completions and a Unix
+manual page under `completions/` and `man/man1/`. Completion suggests
+commands and contextual flags in command-first syntax; it does not inspect
+repositories, credentials, remote destinations or approved plans. It is
+not an argument validator and does not infer values for security-sensitive
+flags. Shell-native path suggestions are available for file/directory flags
+where supported. Repeated flags and conditional flag constraints are still
+enforced by the CLI.
+
+After obtaining and verifying the package, set PACKAGE_ROOT to its actual
+installed directory. To use the Bash completion in the current shell:
+
+```sh
+source "$PACKAGE_ROOT/completions/bash/ehven-git-release-guardrails"
+```
+
+For Zsh, add the package's completions/zsh directory to fpath before
+initializing compinit. For Fish, source completions/fish/ehven-git-release-guardrails.fish
+from the verified package, or copy it to the user completion directory.
+No shell profiles or completion directories are modified automatically.
+Use `man -l "$PACKAGE_ROOT/man/man1/ehven-git-release-guardrails.1"`
+where supported, or install the manual in a directory on MANPATH.
+Homebrew installation of these assets will be verified separately for v1.1.
+
+Maintainers regenerate completion files with
+`node scripts/generate-completions.mjs` in the source checkout.
+The test suite checks their exact parity with shared CLI command definitions
+and command/option coverage in the manual.
+
 ## Portable API
 
 The intended ESM entrypoint exports `planRetirements`,

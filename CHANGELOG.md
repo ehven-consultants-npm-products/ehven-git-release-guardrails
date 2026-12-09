@@ -16,6 +16,8 @@
 
 - Add tested portable CI source-gate wrapper and inert GitHub Actions reference for pinned artifact installation and read-only deployment validation.
 
+- Add generated Bash, Zsh and Fish command-first completions, Unix manual page and shared CLI command flag inventory. Include completion and manual assets in npm package.
+
 ## 1.0.0
 
 - Portable guards for retirement planning, remote identity and deployment source checks.
