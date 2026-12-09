@@ -311,7 +311,7 @@ test('recovery inspection handles local-only retirement with unchanged remote re
   assert.equal(f.server('show-ref'), remote); assert.equal(existsSync(f.log), false);
 });
 
-test('verified v1.0.0 installation upgrades to packed candidate and inspects and recovers original interrupted journal', async t => {
+for (const format of ['sha1', 'sha256']) test(`verified v1.0.0 ${format} installation upgrades to packed candidate with preview parity and original journal recovery`, async t => {
   const baseline=process.env.GRG_V1_BASELINE_TARBALL;
   if(!baseline){
     if(process.env.GRG_REQUIRE_BASELINE==='1')assert.fail('Verified v1.0.0 baseline required');
@@ -319,7 +319,7 @@ test('verified v1.0.0 installation upgrades to packed candidate and inspects and
     return;
   }
   assert.equal(sha256(readFileSync(baseline)),baselineSha256,'baseline artifact identity');
-  const f=fixture(t),p=packageFixture({...f,directory:join(f.directory,'..')});
+  const f=fixture(t,format),p=packageFixture({...f,directory:join(f.directory,'..')});
   const {artifact,packed,bytes}=p.pack();
   assert.equal(packed.name,metadata.name);assert.equal(packed.version,metadata.version);
   p.installArtifact(baseline);
@@ -339,8 +339,54 @@ test('verified v1.0.0 installation upgrades to packed candidate and inspects and
     const envelope=JSON.parse(child.stdout);assert.equal(envelope.ok,true);assert.equal(envelope.schemaVersion,1);
     return envelope.result;
   };
+  const cached=invoke(['preview',...flags]);
   const prior=invoke(['preview',...flags,'--live']);
   assert.match(prior.planId,/^[a-f0-9]{64}$/u);
+  assert.equal(prior.source.objectFormat,format);
+  const compareDir=join(f.directory,'..','independent candidate');
+  mkdirSync(compareDir);
+  const candidate=packageFixture({...f,directory:compareDir});
+  candidate.installArtifact(artifact);
+  const next=(args,status=0)=>candidate.call(candidate.entry,args,join(f.directory,'..'),status,{PATH:process.env.PATH});
+  assert.equal(next(['--version']).stdout.trim(),metadata.name+'@'+metadata.version);
+  const nextCached=JSON.parse(next(['preview',...flags,'--json']).stdout);
+  assert.deepEqual(nextCached,{schemaVersion:1,ok:true,command:'preview',result:cached});
+  const nextLive=JSON.parse(next(['preview',...flags,'--live','--json']).stdout);
+  assert.equal(nextLive.schemaVersion,1);assert.equal(nextLive.ok,true);assert.equal(nextLive.command,'preview');
+  assert.equal(nextLive.result.planId,prior.planId);
+  const withoutTime=({observation,...rest})=>{
+    const {checkedAt,...details}=observation;
+    assert.ok(Number.isFinite(Date.parse(checkedAt)));
+    return {...rest,observation:details};
+  };
+  assert.deepEqual(withoutTime(nextLive.result),withoutTime(prior));
+  // Compare exact stderr envelopes and status on independently installed versions.
+  const refusal=(args,status,code)=>{
+    const old=run([...args,'--json'],status), newer=next([...args,'--json'],status);
+    assert.equal(old.stdout,'');assert.equal(newer.stdout,'');
+    assert.equal(JSON.parse(old.stderr).error.code,code);
+    assert.deepEqual(JSON.parse(newer.stderr),JSON.parse(old.stderr));
+  };
+  refusal(['preview',...flags,'--directory','new'],2,'ERR_CLI_USAGE');
+  refusal(['apply',...flags,'--directory',f.directory],2,'ERR_CLI_USAGE');
+  refusal(['apply',...flags,'--directory',f.directory,'--expect-plan','0'.repeat(64)],1,'ERR_RETIREMENT_PLAN');
+  assert.equal(existsSync(f.directory),false);assert.equal(existsSync(f.log),false);
+  const invalid=join(f.directory,'..','invalid-policy.json');
+  writeFileSync(invalid,'{}');
+  refusal(['preview','--config',invalid,'--cwd',cwd],1,'ERR_CONFIG_SCHEMA');
+  const dirty=join(f.root,'untracked-fixture');
+  writeFileSync(dirty,'keep');
+  try{refusal(['preview',...flags],1,'ERR_DIRTY_SOURCE');}
+  finally{rmSync(dirty);}
+  f.git('branch','unknown');
+  try{refusal(['preview',...flags],1,'ERR_UNKNOWN_BRANCH');}
+  finally{f.git('branch','-D','unknown');}
+  const reviewed=readFileSync(policy);
+  writeFileSync(policy,JSON.stringify({schemaVersion:1,...config,reviewedHeads:[]}));
+  try{refusal(['preview',...flags],1,'ERR_UNREVIEWED_WORK');}
+  finally{writeFileSync(policy,reviewed);}
+  assert.equal(run(['--version']).stdout.trim(),metadata.name+'@1.0.0');
+  assert.equal(existsSync(f.log),false);
   const before=f.git('show-ref'), index=readFileSync(join(f.root,'.git','index'));
   // Old released executable performs the real synthetic remote transaction,
   // while the fixture interrupts the local update-ref transaction.
@@ -375,5 +421,5 @@ test('verified v1.0.0 installation upgrades to packed candidate and inspects and
   assert.equal(readFileSync(f.log,'utf8'),'receive\n');
   assert.equal(invoke(['recovery','inspect',...flags,...operation,'--live']).status,'completed');
   checkOriginals();
-  t.diagnostic('verified v1.0.0 sha256='+baselineSha256+' upgraded to '+metadata.version+' sha256='+sha256(bytes)+'; original journal recovered without second push');
+  t.diagnostic('verified v1.0.0 '+format+' sha256='+baselineSha256+' upgraded to '+metadata.version+' sha256='+sha256(bytes)+'; independent live plan IDs, refusal envelopes and original journal recovery without second push verified');
 });
