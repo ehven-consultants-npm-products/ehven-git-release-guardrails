@@ -95,3 +95,14 @@ test('README command flag reference matches the shared CLI inventory', () => {
     assert.ok(readme.split('\n').includes(row),c);
   }
 });
+
+
+test('README installation version matches package metadata', () => {
+  const readme=readFileSync(path('README.md'),'utf8');
+  const metadata=JSON.parse(readFileSync(path('package.json'),'utf8'));
+  assert.ok(readme.includes('npm install --save-dev --save-exact '+metadata.name+'@'+metadata.version));
+  assert.ok(readme.includes('This documentation targets version '+metadata.version+'.'));
+  assert.ok(!/^## .*\(unreleased\)$/mi.test(readme));
+  const changelog=readFileSync(path('CHANGELOG.md'),'utf8');
+  assert.ok(changelog.split('\n').includes('## '+metadata.version));
+});

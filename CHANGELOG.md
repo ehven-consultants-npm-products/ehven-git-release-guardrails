@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (planned 1.1.0)
+## 1.1.0
 
 - Add read-only `config validate --config FILE [--json]` using the existing bounded configuration parser. No Git, network, repository checks or changes; no configuration values echoed.
 
@@ -25,7 +25,8 @@
 - Explicit retirement bound to a reviewed live plan ID, with exact ref leases, local compare-and-swap and journal recovery.
 - Node and CLI entrypoints with TypeScript declarations and zero npm runtime dependencies.
 
-The package follows [Semantic Versioning](https://semver.org/). Preview and
-prerelease artifacts may change before publication. Re-run preview after
+The package follows [Semantic Versioning](https://semver.org/). A prepared
+version section is not evidence of publication; consult the registry and
+corresponding release record for actual availability. Re-run preview after
 upgrading, and preserve the original package version and verified backup until
 any open recovery operation has been resolved.

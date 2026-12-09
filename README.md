@@ -6,13 +6,15 @@ source identity. MIT licensed; zero npm runtime dependencies.
 ## Install and preview
 
 ```sh
-npm install --save-dev --save-exact @ehven/git-release-guardrails@1.0.0
+npm install --save-dev --save-exact @ehven/git-release-guardrails@1.1.0
 npm exec -- ehven-git-release-guardrails --help
 ```
 
-The example installs the currently published v1.0.0; the sections marked
-unreleased describe the development candidate, not commands available in that
-release. For the published version use its versioned README. Start with a [retirement configuration](#retirement-cli-and-configuration) for
+This documentation targets version 1.1.0. The installation example assumes
+that the exact stable artifact has been published and independently verified.
+A source checkout or candidate build is not evidence of registry availability.
+For an earlier installed version, use its corresponding versioned README.
+Start with a [retirement configuration](#retirement-cli-and-configuration) for
 the repository. Run `preview` and inspect the result before requesting live
 validation. Use `apply` only with the reviewed plan ID from `preview --live`.
 
@@ -27,7 +29,7 @@ Use [GitHub Issues](https://github.com/ehven-consultants-npm-products/ehven-git-
 for reproducible bugs. Report suspected vulnerabilities privately as described
 in [SECURITY.md](https://github.com/ehven-consultants-npm-products/ehven-git-release-guardrails/blob/main/SECURITY.md).
 
-## Configuration validation (unreleased)
+## Configuration validation
 
 ```sh
 ehven-git-release-guardrails config validate --config /path/to/config.json
@@ -46,7 +48,7 @@ the existing error envelope and exit-code rules (1 for invalid data, 2 for
 invalid invocation). Only `--config` and optional `--json` are accepted
 for this command; help is available with `config validate --help`.
 
-## Deployment-source validation (unreleased)
+## Deployment-source validation
 
 ```sh
 ehven-git-release-guardrails validate-deployment --config /path/to/config.json \
@@ -72,7 +74,7 @@ checkout and configuration. JSON success identifies target, commit, object
 format, local source type and explicit limitations. No credentials or raw
 Git output are emitted on refusal.
 
-## Repository diagnostics (unreleased)
+## Repository diagnostics
 
 ```sh
 ehven-git-release-guardrails doctor --config /path/to/config.json --cwd /path/to/checkout --json
@@ -99,7 +101,7 @@ are not certified. Run and review the normal live preview before apply.
 The existing preview's trusted checkout, filesystem and concurrency
 limitations still apply. No refs are changed.
 
-## Recovery-state inspection (unreleased)
+## Recovery-state inspection
 
 ```sh
 ehven-git-release-guardrails recovery inspect --config /path/to/config.json \
@@ -129,7 +131,7 @@ Preserve the original backup, journal and executable. Review the result
 and obtain explicit authorization before invoking the separate recover
 command. No automatic rollback.
 
-## Retirement explanations (unreleased)
+## Retirement explanations
 
 ```sh
 ehven-git-release-guardrails explain --config /path/to/config.json --cwd /path/to/checkout --json
@@ -151,7 +153,7 @@ every rejected branch, authenticate reviews or infer missing integration
 evidence. A candidate is not an execution authorization. No changes to
 source or remote refs; use normal live preview for the approved plan ID.
 
-## Configuration initialization (unreleased)
+## Configuration initialization
 
 ```sh
 ehven-git-release-guardrails config init --repository example.test/team/repo \
@@ -183,15 +185,15 @@ save only the configuration object to a new file and run
 `config validate`. Follow with doctor and preview as appropriate.
 A valid configuration is not execution authorization.
 
-## CI/CD reference integrations (unreleased)
+## CI/CD reference integrations
 
-See [CI/CD reference integrations](https://github.com/ehven-consultants-npm-products/ehven-git-release-guardrails/tree/8f605bd20fd328b14b33c0cb0c7edff263f0ce57/examples/ci) in the versioned source checkout (not included in the npm tarball) for a portable
+See [CI/CD reference integrations](https://github.com/ehven-consultants-npm-products/ehven-git-release-guardrails/tree/5cd3f68efb1053d3b2d1aaaae0d81d33468e5c4e/examples/ci) in the versioned source checkout (not included in the npm tarball) for a portable
 deployment-source gate and an inert GitHub Actions example. These reuse
 the new CLI commands, pin the exact approved tool version/artifact, and
 perform no deployment or authorization. The workflow example intentionally
 requires final release digest and consumer-specific review before use.
 
-## Shell completions and manual (unreleased)
+## Shell completions and manual
 
 The npm package includes static Bash, Zsh and Fish completions and a Unix
 manual page under `completions/` and `man/man1/`. Completion suggests

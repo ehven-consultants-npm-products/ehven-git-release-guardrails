@@ -1,6 +1,6 @@
 {
   "name": "@ehven/git-release-guardrails",
-  "version": "1.1.0-dev.0",
+  "version": "1.1.0",
   "type": "module",
   "license": "MIT",
   "description": "Portable Git release guards with verified backups, guarded retirement and recovery.",
