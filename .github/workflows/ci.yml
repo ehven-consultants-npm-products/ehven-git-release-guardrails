@@ -113,10 +113,34 @@ jobs:
           printf 'GRG_TSC_ENTRY=%s\n' "$compiler/install/node_modules/typescript/bin/tsc" >> "$GITHUB_ENV"
       - name: Compile actual installed package consumer contracts
         run: node scripts/check-installed-types.mjs
+  workload:
+    name: Verify installed workload budgets and uninstall
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.19.0'
+      - name: Obtain exact prior released artifact for compatibility checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          baseline_dir="$(mktemp -d "$RUNNER_TEMP/grg-v1.0.XXXXXXXX")"
+          baseline="$baseline_dir/git-release-guardrails-1.0.0.tgz"
+          curl --proto '=https' --fail --silent --show-error --max-time 60 --max-filesize 1048576 \
+            --output "$baseline" 'https://registry.npmjs.org/@ehven/git-release-guardrails/-/git-release-guardrails-1.0.0.tgz'
+          printf '%s  %s\n' '001facacb7861bfb3b2e14d7389ac9e4b3dcee8929a9f5d48ddca8912480b87c' "$baseline" | shasum -a 256 -c
+          printf 'GRG_V1_BASELINE_TARBALL=%s\n' "$baseline" >> "$GITHUB_ENV"
+      - name: Compare installed baseline and candidate against fixed workload budgets
+        run: node scripts/check-installed-workload.mjs
   required:
     name: Required checks
     if: always()
-    needs: [verify, native-assets, installed-types]
+    needs: [verify, native-assets, installed-types, workload]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -125,4 +149,5 @@ jobs:
           VERIFY: ${{ needs.verify.result }}
           NATIVE: ${{ needs.native-assets.result }}
           TYPES: ${{ needs.installed-types.result }}
-        run: test "$VERIFY" = success && test "$NATIVE" = success && test "$TYPES" = success
+          WORKLOAD: ${{ needs.workload.result }}
+        run: test "$VERIFY" = success && test "$NATIVE" = success && test "$TYPES" = success && test "$WORKLOAD" = success
