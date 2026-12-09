@@ -14,6 +14,8 @@
 
 - Add read-only `config init` producing an intentionally unapproved configuration proposal from explicit branch policy and observed local effective destinations. No file writes or inferred trust.
 
+- Add tested portable CI source-gate wrapper and inert GitHub Actions reference for pinned artifact installation and read-only deployment validation.
+
 ## 1.0.0
 
 - Portable guards for retirement planning, remote identity and deployment source checks.

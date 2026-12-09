@@ -181,6 +181,14 @@ save only the configuration object to a new file and run
 `config validate`. Follow with doctor and preview as appropriate.
 A valid configuration is not execution authorization.
 
+## CI/CD reference integrations (unreleased)
+
+See [CI/CD reference integrations](examples/ci/README.md) for a portable
+deployment-source gate and an inert GitHub Actions example. These reuse
+the new CLI commands, pin the exact approved tool version/artifact, and
+perform no deployment or authorization. The workflow example intentionally
+requires final release digest and consumer-specific review before use.
+
 ## Portable API
 
 The intended ESM entrypoint exports `planRetirements`,
