@@ -5,12 +5,14 @@ import metadata from '../package.json' with { type: 'json' };
 import { inspectRetirements, validateLiveRetirement, readRetirementConfig, createRetirementBackup, verifyRetirementBackup, restoreRetirementBackup, applyRetirement, recoverRetirement } from '../src/node/index.mjs';
 import { inspectDeploymentSource } from '../src/node/deployment.mjs';
 import { diagnoseRetirement } from '../src/node/doctor.mjs';
+import { inspectRecovery } from '../src/node/retire.mjs';
 import { GitReleaseGuardError } from '../src/errors.mjs';
 
-const commands = ['preview', 'backup', 'verify-backup', 'restore-backup', 'apply', 'recover', 'config validate', 'validate-deployment', 'doctor'];
+const commands = ['preview', 'backup', 'verify-backup', 'restore-backup', 'apply', 'recover', 'config validate', 'validate-deployment', 'doctor', 'recovery inspect'];
 const help = `Usage: ehven-git-release-guardrails config validate --config FILE [--json]
        ehven-git-release-guardrails validate-deployment --config FILE --target BRANCH --expect-sha SHA [--cwd ROOT] [--ci-branch BRANCH --ci-sha SHA] [--json]
        ehven-git-release-guardrails doctor --config FILE [--cwd ROOT] [--live] [--json]
+       ehven-git-release-guardrails recovery inspect --config FILE --expect-plan ID --directory DIR [--cwd ROOT] [--live] [--json]
        ehven-git-release-guardrails preview --config FILE [--cwd ROOT] [--live] [--json]
        ehven-git-release-guardrails backup --config FILE --directory NEW [--cwd ROOT] [--json]
        ehven-git-release-guardrails verify-backup --directory DIR [--json]
@@ -20,6 +22,9 @@ const help = `Usage: ehven-git-release-guardrails config validate --config FILE 
        ehven-git-release-guardrails --help
        ehven-git-release-guardrails --version
 
+Recovery inspect checks a recorded journal, verified backup and local refs.
+--live additionally compares remote refs with the recorded before/after states.
+No recovery execution or lock acquisition. Temporary backup proof only.
 Doctor checks runtime, configuration and the existing retirement preview.
 --live additionally checks remote advertisements. No execution authorization,
 backup verification or atomic-push capability check is provided.
@@ -82,7 +87,8 @@ try {
   const { values, positionals } = parsed;
   json = values.json === true;
   const command = positionals.length === 2 && positionals[0] === 'config' && positionals[1] === 'validate'
-    ? 'config validate' : positionals.length === 1 && positionals[0] !== 'config validate' ? positionals[0] : undefined;
+    ? 'config validate' : positionals.length === 2 && positionals[0] === 'recovery' && positionals[1] === 'inspect'
+      ? 'recovery inspect' : positionals.length === 1 && !['config validate', 'recovery inspect'].includes(positionals[0]) ? positionals[0] : undefined;
   if (values.help && Object.keys(values).length === 1
       && (!positionals.length || commands.includes(command))) {
     process.stdout.write(help);
@@ -93,17 +99,19 @@ try {
     const configurationOnly = command === 'config validate';
     const deployment = command === 'validate-deployment';
     const diagnostic = command === 'doctor';
+    const recoveryInspection = command === 'recovery inspect';
     const execution = command === 'apply' || command === 'recover';
-    const hasSource = ['preview', 'backup', 'apply', 'recover'].includes(command);
+    const hasSource = ['preview', 'backup', 'apply', 'recover', 'recovery inspect'].includes(command);
     const allowed = configurationOnly ? ['config', 'json']
       : deployment ? ['config', 'cwd', 'target', 'expect-sha', 'ci-branch', 'ci-sha', 'json']
       : (command === 'preview' || diagnostic) ? ['config', 'cwd', 'json', 'live', 'https-auth-endpoint', 'https-auth-env']
       : command === 'backup' ? ['config', 'cwd', 'directory', 'json', 'timeout-ms', 'max-backup-bytes']
       : command === 'verify-backup' ? ['directory', 'json', 'timeout-ms', 'max-backup-bytes']
+      : recoveryInspection ? ['config', 'cwd', 'directory', 'json', 'timeout-ms', 'max-backup-bytes', 'expect-plan', 'live', 'https-auth-endpoint', 'https-auth-env']
       : execution ? ['config', 'cwd', 'directory', 'json', 'timeout-ms', 'max-backup-bytes', 'expect-plan', 'https-auth-endpoint', 'https-auth-env']
       : ['directory', 'destination', 'json', 'timeout-ms', 'max-backup-bytes'];
     if (Object.keys(values).some(name => !allowed.includes(name))) usage();
-    if (((hasSource || configurationOnly || deployment || diagnostic) && !values.config) || (execution && !values['expect-plan'])
+    if (((hasSource || configurationOnly || deployment || diagnostic) && !values.config) || ((execution || recoveryInspection) && !values['expect-plan'])
         || (!configurationOnly && !deployment && !diagnostic && command !== 'preview' && !values.directory) || (command === 'restore-backup' && !values.destination)) usage();
     if (deployment && (!values.target || !values['expect-sha']
         || ((values['ci-branch'] !== undefined || values['ci-sha'] !== undefined) && (!values['ci-branch'] || !values['ci-sha'])))) usage();
@@ -136,7 +144,10 @@ try {
       const config = await readRetirementConfig(values.config, { signal: controller.signal });
       const inspection = { ...config, cwd: resolve(values.cwd ?? process.cwd()) };
       if (command === 'backup') result = await createRetirementBackup({ ...options, inspection });
-      else if (execution) {
+      else if (recoveryInspection) {
+        result = await inspectRecovery({ ...options, inspection: { ...inspection, httpsAuthorization },
+          expectedPlanId: values['expect-plan'] }, { live: values.live === true });
+      } else if (execution) {
         const execute = command === 'apply' ? applyRetirement : recoverRetirement;
         result = await execute({ ...options, inspection: { ...inspection, httpsAuthorization },
           expectedPlanId: values['expect-plan'] });
@@ -148,6 +159,9 @@ try {
     if (json) process.stdout.write(JSON.stringify({ schemaVersion: 1, ok: true, command, result }) + '\n');
     else if (configurationOnly) {
       process.stdout.write('Configuration valid (schemaVersion 1). Repository and remote not checked. No network or ref changes.\n');
+    } else if (recoveryInspection) {
+      process.stdout.write(`Recovery inspection: ${result.status}; local: ${result.localPhase}; remote: ${result.remotePhase}.\n`);
+      process.stdout.write(`Journal and backup verified. Retirement lock observed: ${result.lockPresence}. No recovery executed or authorized.\n`);
     } else if (diagnostic) {
       process.stdout.write(`Doctor: Node ${result.runtime.node}, Git ${result.runtime.git} — runtime and configuration passed.\n`);
       process.stdout.write(`Retirement preview passed; remote freshness: ${result.remoteFreshness}.\n`);

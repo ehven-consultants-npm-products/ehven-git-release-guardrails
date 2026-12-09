@@ -97,6 +97,36 @@ are not certified. Run and review the normal live preview before apply.
 The existing preview's trusted checkout, filesystem and concurrency
 limitations still apply. No refs are changed.
 
+## Recovery-state inspection (unreleased)
+
+```sh
+ehven-git-release-guardrails recovery inspect --config /path/to/config.json \
+  --cwd /path/to/checkout --expect-plan ORIGINAL_PLAN_ID \
+  --directory /path/to/original-backup --json
+```
+
+Use the original reviewed plan ID and journal directory; no discovery of
+unapproved operations. The command validates the journal binding, verifies
+the backup by temporary isolated restoration and checks the recorded local
+before/after states using the existing recovery safeguards. By default no
+remote query occurs; local inspection cannot establish remote completion.
+Explicit `--live` checks the approved effective endpoint and classifies the
+observed states as prepared, remote-complete-local-pending or completed.
+A phase of unchanged means the plan required no change in that scope.
+Unexpected states, invalid journal or backup and changed snapshots refuse
+using the existing error envelope. The optional backup limits and paired
+HTTPS authorization flags (live only) have their usual meanings.
+
+This diagnostic does not acquire, remove or resolve the retirement lock;
+it reports its observed presence (not whether the lock owner is alive).
+It does not push, update source or remote refs, modify the backup, or
+execute recovery. Backup verification creates and removes a private
+temporary proof repository. The observations are not atomic or locked,
+do not prove no other process is active and do not authorize recovery.
+Preserve the original backup, journal and executable. Review the result
+and obtain explicit authorization before invoking the separate recover
+command. No automatic rollback.
+
 ## Portable API
 
 The intended ESM entrypoint exports `planRetirements`,

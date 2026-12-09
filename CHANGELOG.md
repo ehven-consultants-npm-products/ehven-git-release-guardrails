@@ -8,6 +8,8 @@
 
 - Add read-only `doctor` runtime/configuration/preview diagnostics, optional live advertisement checks, counts and explicit unchecked execution gates.
 
+- Add read-only `recovery inspect` with journal/backup verification, recorded local phase, optional live remote classification and observed lock presence; no recovery execution.
+
 ## 1.0.0
 
 - Portable guards for retirement planning, remote identity and deployment source checks.

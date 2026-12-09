@@ -205,3 +205,72 @@ test('installed-style CLI requires the plan ID and validates a finished journal'
   assert.equal(JSON.parse(recovered.stdout).result.completed, true);
   assert.equal(readFileSync(f.log, 'utf8'), 'receive\n');
 });
+
+test('recovery inspection classifies prepared, remote-complete and completed states without performing recovery', async t => {
+  const f = fixture(t), request = await prepare(f);
+  const { cwd, ...config } = f.options;
+  const file = join(f.directory, '..', 'inspect-config.json'); writeFileSync(file, JSON.stringify({ schemaVersion: 1, ...config }));
+  const cli = fileURLToPath(new URL('../bin/git-release-guardrails.mjs', import.meta.url));
+  const flags = ['--config', file, '--cwd', cwd, '--directory', f.directory, '--expect-plan', request.expectedPlanId];
+  const invoke = (...args) => spawnSync(process.execPath, [cli, ...args], { env: process.env, encoding: 'utf8', timeout: 30000 });
+  const inspect = (...extra) => {
+    const before = f.git('show-ref'), remote = f.server('show-ref'), index = readFileSync(join(f.root, '.git', 'index'));
+    const journal = readFileSync(join(f.directory, 'retirement.json')), manifest = readFileSync(join(f.directory, 'manifest.json'));
+    const bundle = readFileSync(join(f.directory, 'repository.bundle'));
+    const pushes = existsSync(f.log) ? readFileSync(f.log, 'utf8') : '';
+    const child = invoke('recovery', 'inspect', ...flags, '--json', ...extra);
+    assert.equal(child.status, 0, child.stderr); assert.equal(child.stderr, '');
+    const result = JSON.parse(child.stdout);
+    assert.equal(result.command, 'recovery inspect'); assert.equal(result.ok, true);
+    assert.equal(result.result.backupVerified, true); assert.equal(result.result.journalVerified, true);
+    assert.equal(result.result.recoveryAuthorized, false);
+    assert.equal(result.result.sourceRefMutations, false); assert.equal(result.result.remoteRefMutations, false);
+    assert.equal(f.git('show-ref'), before); assert.equal(f.server('show-ref'), remote);
+    assert.deepEqual(readFileSync(join(f.root, '.git', 'index')), index);
+    assert.deepEqual(readFileSync(join(f.directory, 'retirement.json')), journal);
+    assert.deepEqual(readFileSync(join(f.directory, 'manifest.json')), manifest);
+    assert.deepEqual(readFileSync(join(f.directory, 'repository.bundle')), bundle);
+    assert.equal(existsSync(f.log) ? readFileSync(f.log, 'utf8') : '', pushes);
+    return result.result;
+  };
+  f.injectAtGitCommand("if(args.includes('push'))process.exit(98);");
+  await assert.rejects(applyRetirement(request), { code: 'ERR_RETIREMENT_PUSH' });
+  rmSync(join(f.bin, 'git'));
+  assert.deepEqual(inspect(), { inspectionOnly: true, status: 'local-inspected', localPhase: 'before', remotePhase: 'not-checked',
+    journalVerified: true, backupVerified: true, lockPresence: 'absent', recoveryAuthorized: false, networkAccess: false,
+    sourceRefMutations: false, remoteRefMutations: false });
+  assert.equal(inspect('--live').status, 'prepared');
+  const lock = join(f.root, '.git', 'ehven-retirement.lock');
+  writeFileSync(lock, 'existing lock'); assert.equal(inspect().lockPresence, 'present');
+  assert.equal(readFileSync(lock, 'utf8'), 'existing lock'); rmSync(lock);
+  f.refuseLocal();
+  await assert.rejects(recoverRetirement(request), { code: 'ERR_RETIREMENT_LOCAL' });
+  rmSync(join(f.bin, 'git'));
+  assert.equal(inspect('--live').status, 'remote-complete-local-pending');
+  assert.equal(inspect().localPhase, 'before');
+  assert.equal((await recoverRetirement(request)).completed, true);
+  const completed = inspect('--live'); assert.equal(completed.status, 'completed');
+  assert.equal(completed.localPhase, 'after'); assert.equal(completed.remotePhase, 'after');
+  assert.equal(inspect().status, 'local-inspected'); assert.equal(inspect().localPhase, 'after');
+  assert.equal(readFileSync(f.log, 'utf8'), 'receive\n');
+  assert.match(invoke('recovery', 'inspect', ...flags).stdout, /No recovery executed or authorized/);
+  assert.equal(invoke('recovery', 'inspect', '--help').status, 0);
+  for (const args of [['recovery inspect', ...flags], ['recovery', 'inspect', ...flags.slice(0,-2)],
+    ['recovery', 'inspect', ...flags, '--destination', 'new'], ['recovery', 'inspect', ...flags, '--https-auth-endpoint', f.endpoint]]) {
+    const child = invoke(...args, '--json'); assert.equal(child.status, 2, child.stderr);
+    assert.equal(child.stdout, ''); assert.equal(JSON.parse(child.stderr).error.code, 'ERR_CLI_USAGE');
+  }
+  f.server('update-ref', 'refs/heads/feat/unexpected', f.target);
+  const divergent = invoke('recovery', 'inspect', ...flags, '--live', '--json');
+  assert.equal(divergent.status, 1, divergent.stderr); assert.equal(divergent.stdout, '');
+  assert.equal(JSON.parse(divergent.stderr).error.code, 'ERR_RETIREMENT_CHANGED');
+  const journalPath = join(f.directory, 'retirement.json'), original = readFileSync(journalPath);
+  writeFileSync(journalPath, '{}');
+  const invalid = invoke('recovery', 'inspect', ...flags, '--json');
+  assert.equal(invalid.status, 1, invalid.stderr); assert.equal(JSON.parse(invalid.stderr).error.code, 'ERR_RETIREMENT_JOURNAL');
+  writeFileSync(journalPath, original);
+  const bundle = join(f.directory, 'repository.bundle'); writeFileSync(bundle, Buffer.concat([readFileSync(bundle), Buffer.from('tamper')]));
+  const corrupt = invoke('recovery', 'inspect', ...flags, '--json');
+  assert.equal(corrupt.status, 1, corrupt.stderr); assert.equal(corrupt.stdout, '');
+  assert.equal(JSON.parse(corrupt.stderr).error.code, 'ERR_BACKUP_INTEGRITY');
+});
