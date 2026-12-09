@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, readFileSync, unlinkSync, mkdirSync } from 'node:fs';
+import { writeFileSync, readFileSync, unlinkSync, mkdirSync, existsSync, chmodSync, statSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -84,4 +84,70 @@ test('deployment validation retains strict command usage and paired CI arguments
     [...f.args, '--ci-sha', f.target], [...f.args, '--live'], [...f.args, '--target', 'main'],
     [...f.args, '--directory', 'new']]) f.refusal('ERR_CLI_USAGE', flags, 2);
   assert.equal(f.invoke('validate-deployment', '--help').status, 0);
+});
+
+test('deployment validation refuses shallow, replaced and grafted histories including a graft FIFO', t => {
+  const f=fixture(t), shallow=join(f.root,'.git','shallow'), graft=join(f.root,'.git','info','grafts');
+  writeFileSync(shallow,f.target+'\n'); f.refusal('ERR_SHALLOW_HISTORY'); unlinkSync(shallow);
+  f.git('update-ref','refs/replace/'+f.base,f.squashed);
+  f.refusal('ERR_REPLACED_HISTORY');
+  f.git('update-ref','-d','refs/replace/'+f.base);
+  writeFileSync(graft,f.target+'\n'); f.refusal('ERR_REPLACED_HISTORY'); unlinkSync(graft);
+  assert.equal(spawnSync('mkfifo',[graft]).status,0);
+  f.refusal('ERR_REPLACED_HISTORY'); unlinkSync(graft);
+  assert.equal(f.invoke(...f.args,'--json').status,0);
+});
+
+test('deployment validation does not invoke configured helpers or accept repository environment overrides', t => {
+  const f=fixture(t), sentinel=join(f.directory,'unexpected-helper'), helper=join(f.directory,'helper.sh');
+  writeFileSync(helper,'#!/bin/sh\nprintf ran > '+JSON.stringify(sentinel)+'\n',{mode:0o700});
+  const command="'"+helper+"'";
+  f.git('config','credential.helper','!'+command);
+  f.git('config','core.fsmonitor',helper);
+  const index=join(f.root,'.git','index');
+  utimesSync(index,new Date('2000-01-01'),new Date('2000-01-01'));
+  const original=readFileSync(index), mtime=statSync(index,{bigint:true}).mtimeNs;
+  const result=spawnSync(process.execPath,[cli,...f.args,'--json'],{cwd:f.directory,
+    env:{...f.env,GIT_DIR:'/nonexistent-fixture',GIT_WORK_TREE:'/nonexistent-fixture',
+      GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'remote.origin.url',GIT_CONFIG_VALUE_0:'https://wrong.example.test/repo.git'},
+    encoding:'utf8',timeout:15000});
+  assert.equal(result.status,0,result.stderr); assert.equal(result.stderr,'');
+  assert.equal(JSON.parse(result.stdout).result.valid,true);
+  assert.equal(existsSync(sentinel),false);
+  assert.deepEqual(readFileSync(index),original); assert.equal(statSync(index,{bigint:true}).mtimeNs,mtime);
+  f.git('config','--unset','core.fsmonitor');
+  f.git('config','filter.fixture.clean',command);
+  f.refusal('ERR_EXTERNAL_FILTER');
+  assert.equal(existsSync(sentinel),false);
+});
+
+test('deployment validation bounds Git output and time and does not emit raw process data', t => {
+  const f=fixture(t), original=readFileSync(f.file), bin=join(f.directory,'bin');
+  const realGit=spawnSync('which',['git'],{encoding:'utf8'}).stdout.trim();
+  assert.ok(realGit.startsWith('/'));
+  mkdirSync(bin);
+  const wrapper=join(bin,'git');
+  const run=(mode,limits)=>{
+    writeFileSync(f.file,JSON.stringify({...JSON.parse(original),...limits}));
+    writeFileSync(wrapper,'#!'+process.execPath+'\n'+
+      'import {spawnSync} from "node:child_process";\n'+
+      'const args=process.argv.slice(2);\n'+
+      (mode==='output'?'if(args.includes("ls-files")){process.stdout.write("synthetic-private-output".repeat(1024));process.exit(0);}\n':
+        'if(args.includes("ls-files")){await new Promise(r=>setTimeout(r,10000));process.exit(0);}\n')+
+      'const r=spawnSync('+JSON.stringify(realGit)+',args,{stdio:"inherit",env:process.env});process.exit(r.status??1);\n');
+    chmodSync(wrapper,0o700);
+    return spawnSync(process.execPath,[cli,...f.args,'--json'],{cwd:f.directory,
+      env:{...f.env,PATH:bin+':'+f.env.PATH},encoding:'utf8',timeout:15000});
+  };
+  for(const [mode,limits,code] of [
+    ['output',{maxOutputBytes:1024},'ERR_GIT_OUTPUT_LIMIT'],
+    ['time',{timeoutMs:2000},'ERR_GIT_TIMEOUT'],
+  ]){
+    const result=run(mode,limits);
+    assert.equal(result.status,1,result.stderr); assert.equal(result.stdout,'');
+    assert.equal(JSON.parse(result.stderr).error.code,code);
+    assert.doesNotMatch(result.stderr,/synthetic-private-output/);
+  }
+  writeFileSync(f.file,original);
+  assert.equal(f.invoke(...f.args,'--json').status,0);
 });
