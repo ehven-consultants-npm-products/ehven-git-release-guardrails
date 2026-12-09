@@ -41,14 +41,37 @@ jobs:
           openssl version
       # No install: this development candidate has no npm dependencies.
       - run: npm test
+  native-assets:
+    name: Verify native completion and manual assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.19.0'
+      - name: Install test-only tools on disposable runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends zsh fish groff
+          zsh --version
+          fish --version
+          groff --version
+      - name: Require native shell and manual verification
+        env:
+          GRG_REQUIRE_NATIVE_TOOLS: '1'
+        run: node --test test/completions.test.mjs
   required:
     name: Required checks
     if: always()
-    needs: [verify]
+    needs: [verify, native-assets]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Require portable checks
         env:
           VERIFY: ${{ needs.verify.result }}
-        run: test "$VERIFY" = success
+          NATIVE: ${{ needs.native-assets.result }}
+        run: test "$VERIFY" = success && test "$NATIVE" = success
