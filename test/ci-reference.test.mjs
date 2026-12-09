@@ -49,5 +49,6 @@ test('CI reference gate fails closed for wrong version, commit, configuration, s
   unlinkSync(join(f.root,'dirty'));
   f.git('checkout','--detach',f.target);
   refusal(f.args,1,'ERR_DEPLOYMENT_SOURCE');
-  refusal([...f.args,'live',f.target],1,'ERR_CI_IDENTITY');
+  refusal([...f.args,'live',f.target],1,'ERR_DEPLOYMENT_SOURCE');
+  refusal([...f.args,'main',f.base],1,'ERR_CI_IDENTITY');
 });

@@ -10,7 +10,7 @@ import { explainRetirement } from '../src/node/explain.mjs';
 import { proposeRetirementConfig, unambiguousJson } from '../src/node/config.mjs';
 import { GitReleaseGuardError } from '../src/errors.mjs';
 
-const commands = ['preview', 'backup', 'verify-backup', 'restore-backup', 'apply', 'recover', 'config validate', 'validate-deployment', 'doctor', 'recovery inspect', 'explain', 'config init'];
+import { commands, commandFlags } from '../src/node/cli-spec.mjs';
 const help = `Usage: ehven-git-release-guardrails config validate --config FILE [--json]
        ehven-git-release-guardrails config init --repository ID --integration-branch BRANCH --permanent JSON_ARRAY [--remote NAME] [--cwd ROOT] [--json]
        ehven-git-release-guardrails validate-deployment --config FILE --target BRANCH --expect-sha SHA [--cwd ROOT] [--ci-branch BRANCH --ci-sha SHA] [--json]
@@ -116,15 +116,7 @@ try {
     const recoveryInspection = command === 'recovery inspect';
     const execution = command === 'apply' || command === 'recover';
     const hasSource = ['preview', 'backup', 'apply', 'recover', 'recovery inspect', 'explain'].includes(command);
-    const allowed = configurationOnly ? ['config', 'json']
-      : initialization ? ['repository', 'integration-branch', 'permanent', 'remote', 'cwd', 'json']
-      : deployment ? ['config', 'cwd', 'target', 'expect-sha', 'ci-branch', 'ci-sha', 'json']
-      : (command === 'preview' || diagnostic || explanation) ? ['config', 'cwd', 'json', 'live', 'https-auth-endpoint', 'https-auth-env']
-      : command === 'backup' ? ['config', 'cwd', 'directory', 'json', 'timeout-ms', 'max-backup-bytes']
-      : command === 'verify-backup' ? ['directory', 'json', 'timeout-ms', 'max-backup-bytes']
-      : recoveryInspection ? ['config', 'cwd', 'directory', 'json', 'timeout-ms', 'max-backup-bytes', 'expect-plan', 'live', 'https-auth-endpoint', 'https-auth-env']
-      : execution ? ['config', 'cwd', 'directory', 'json', 'timeout-ms', 'max-backup-bytes', 'expect-plan', 'https-auth-endpoint', 'https-auth-env']
-      : ['directory', 'destination', 'json', 'timeout-ms', 'max-backup-bytes'];
+    const allowed = commandFlags[command];
     if (Object.keys(values).some(name => !allowed.includes(name))) usage();
     if (((hasSource || configurationOnly || deployment || diagnostic) && !values.config) || ((execution || recoveryInspection) && !values['expect-plan'])
         || (!configurationOnly && !initialization && !deployment && !diagnostic && !explanation && command !== 'preview' && !values.directory) || (command === 'restore-backup' && !values.destination)) usage();
