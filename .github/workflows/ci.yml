@@ -30,6 +30,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: ${{ matrix.node }}
+          package-manager-cache: false
       - name: Select OpenSSL for the local TLS fixture
         if: runner.os == 'macOS'
         shell: bash
@@ -65,6 +66,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.19.0'
+          package-manager-cache: false
       - name: Install test-only tools on disposable runner
         run: |
           sudo apt-get update -qq
@@ -87,6 +89,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.19.0'
+          package-manager-cache: false
       - name: Obtain exact prior released artifact for compatibility checks
         shell: bash
         run: |
@@ -98,7 +101,7 @@ jobs:
             --output "$baseline" 'https://registry.npmjs.org/@ehven/git-release-guardrails/-/git-release-guardrails-1.0.0.tgz'
           printf '%s  %s\n' '001facacb7861bfb3b2e14d7389ac9e4b3dcee8929a9f5d48ddca8912480b87c' "$baseline" | shasum -a 256 -c
           printf 'GRG_V1_BASELINE_TARBALL=%s\n' "$baseline" >> "$GITHUB_ENV"
-      - name: Install pinned test-only compiler outside checkout
+      - name: Obtain and verify exact test-only compiler artifact
         shell: bash
         run: |
           set -euo pipefail
@@ -107,9 +110,13 @@ jobs:
           : > "$compiler/user.npmrc"
           : > "$compiler/global.npmrc"
           cd "$compiler"
+          curl --proto '=https' --fail --silent --show-error --max-time 60 --max-filesize 16777216 \
+            --output typescript-5.9.3.tgz 'https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz'
+          # Exact SRI independently corroborated in two versioned upstream lockfiles.
+          node --input-type=module -e 'import fs from "node:fs"; import crypto from "node:crypto"; const sri="sha512-"+crypto.createHash("sha512").update(fs.readFileSync("typescript-5.9.3.tgz")).digest("base64"); if(sri!=="sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==")process.exit(1); console.log("Pinned TypeScript artifact integrity verified.");'
           NPM_CONFIG_USERCONFIG="$compiler/user.npmrc" NPM_CONFIG_GLOBALCONFIG="$compiler/global.npmrc" \
-            NPM_CONFIG_CACHE="$compiler/cache" npm install --registry https://registry.npmjs.org/ \
-            --ignore-scripts --no-audit --no-fund --no-package-lock --save-exact --prefix "$compiler/install" typescript@5.9.3
+            NPM_CONFIG_CACHE="$compiler/cache" npm install --offline \
+            --ignore-scripts --no-audit --no-fund --no-package-lock --prefix "$compiler/install" "$compiler/typescript-5.9.3.tgz"
           printf 'GRG_TSC_ENTRY=%s\n' "$compiler/install/node_modules/typescript/bin/tsc" >> "$GITHUB_ENV"
       - name: Compile actual installed package consumer contracts
         run: node scripts/check-installed-types.mjs
@@ -124,6 +131,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.19.0'
+          package-manager-cache: false
       - name: Obtain exact prior released artifact for compatibility checks
         shell: bash
         run: |
