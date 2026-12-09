@@ -7,10 +7,12 @@ import { inspectDeploymentSource } from '../src/node/deployment.mjs';
 import { diagnoseRetirement } from '../src/node/doctor.mjs';
 import { inspectRecovery } from '../src/node/retire.mjs';
 import { explainRetirement } from '../src/node/explain.mjs';
+import { proposeRetirementConfig, unambiguousJson } from '../src/node/config.mjs';
 import { GitReleaseGuardError } from '../src/errors.mjs';
 
-const commands = ['preview', 'backup', 'verify-backup', 'restore-backup', 'apply', 'recover', 'config validate', 'validate-deployment', 'doctor', 'recovery inspect', 'explain'];
+const commands = ['preview', 'backup', 'verify-backup', 'restore-backup', 'apply', 'recover', 'config validate', 'validate-deployment', 'doctor', 'recovery inspect', 'explain', 'config init'];
 const help = `Usage: ehven-git-release-guardrails config validate --config FILE [--json]
+       ehven-git-release-guardrails config init --repository ID --integration-branch BRANCH --permanent JSON_ARRAY [--remote NAME] [--cwd ROOT] [--json]
        ehven-git-release-guardrails validate-deployment --config FILE --target BRANCH --expect-sha SHA [--cwd ROOT] [--ci-branch BRANCH --ci-sha SHA] [--json]
        ehven-git-release-guardrails doctor --config FILE [--cwd ROOT] [--live] [--json]
        ehven-git-release-guardrails recovery inspect --config FILE --expect-plan ID --directory DIR [--cwd ROOT] [--live] [--json]
@@ -24,6 +26,9 @@ const help = `Usage: ehven-git-release-guardrails config validate --config FILE 
        ehven-git-release-guardrails --help
        ehven-git-release-guardrails --version
 
+Config init proposes configuration with caller-selected permanent branches.
+Observed endpoints are not approved: expectedRemoteUrls remains empty.
+No configuration file is written. Review the proposal before using it.
 Explain describes protected branches, candidate evidence and local permanent
 alignment in an accepted preview. Refused previews return the usual first
 error, not a partial list of candidates. No execution authorization.
@@ -85,6 +90,7 @@ try {
       live: { type: 'boolean' }, 'https-auth-endpoint': { type: 'string' }, 'https-auth-env': { type: 'string' },
       'expect-plan': { type: 'string' }, target: { type: 'string' }, 'expect-sha': { type: 'string' },
       'ci-branch': { type: 'string' }, 'ci-sha': { type: 'string' },
+      repository: { type: 'string' }, 'integration-branch': { type: 'string' }, permanent: { type: 'string' }, remote: { type: 'string' },
     } });
     const names = parsed.tokens.filter(token => token.kind === 'option').map(token => token.name);
     if (new Set(names).size !== names.length) throw new Error();
@@ -92,8 +98,9 @@ try {
   const { values, positionals } = parsed;
   json = values.json === true;
   const command = positionals.length === 2 && positionals[0] === 'config' && positionals[1] === 'validate'
-    ? 'config validate' : positionals.length === 2 && positionals[0] === 'recovery' && positionals[1] === 'inspect'
-      ? 'recovery inspect' : positionals.length === 1 && !['config validate', 'recovery inspect'].includes(positionals[0]) ? positionals[0] : undefined;
+    ? 'config validate' : positionals.length === 2 && positionals[0] === 'config' && positionals[1] === 'init'
+      ? 'config init' : positionals.length === 2 && positionals[0] === 'recovery' && positionals[1] === 'inspect'
+      ? 'recovery inspect' : positionals.length === 1 && !['config validate', 'config init', 'recovery inspect'].includes(positionals[0]) ? positionals[0] : undefined;
   if (values.help && Object.keys(values).length === 1
       && (!positionals.length || commands.includes(command))) {
     process.stdout.write(help);
@@ -102,6 +109,7 @@ try {
   } else {
     if (!commands.includes(command)) usage();
     const configurationOnly = command === 'config validate';
+    const initialization = command === 'config init';
     const deployment = command === 'validate-deployment';
     const diagnostic = command === 'doctor';
     const explanation = command === 'explain';
@@ -109,6 +117,7 @@ try {
     const execution = command === 'apply' || command === 'recover';
     const hasSource = ['preview', 'backup', 'apply', 'recover', 'recovery inspect', 'explain'].includes(command);
     const allowed = configurationOnly ? ['config', 'json']
+      : initialization ? ['repository', 'integration-branch', 'permanent', 'remote', 'cwd', 'json']
       : deployment ? ['config', 'cwd', 'target', 'expect-sha', 'ci-branch', 'ci-sha', 'json']
       : (command === 'preview' || diagnostic || explanation) ? ['config', 'cwd', 'json', 'live', 'https-auth-endpoint', 'https-auth-env']
       : command === 'backup' ? ['config', 'cwd', 'directory', 'json', 'timeout-ms', 'max-backup-bytes']
@@ -118,7 +127,8 @@ try {
       : ['directory', 'destination', 'json', 'timeout-ms', 'max-backup-bytes'];
     if (Object.keys(values).some(name => !allowed.includes(name))) usage();
     if (((hasSource || configurationOnly || deployment || diagnostic) && !values.config) || ((execution || recoveryInspection) && !values['expect-plan'])
-        || (!configurationOnly && !deployment && !diagnostic && !explanation && command !== 'preview' && !values.directory) || (command === 'restore-backup' && !values.destination)) usage();
+        || (!configurationOnly && !initialization && !deployment && !diagnostic && !explanation && command !== 'preview' && !values.directory) || (command === 'restore-backup' && !values.destination)) usage();
+    if (initialization && (!values.repository || !values['integration-branch'] || !values.permanent)) usage();
     if (deployment && (!values.target || !values['expect-sha']
         || ((values['ci-branch'] !== undefined || values['ci-sha'] !== undefined) && (!values['ci-branch'] || !values['ci-sha'])))) usage();
     const authEndpoint = values['https-auth-endpoint'], authEnv = values['https-auth-env'];
@@ -139,6 +149,10 @@ try {
     if (configurationOnly) {
       await readRetirementConfig(values.config, { signal: controller.signal });
       result = { valid: true, configSchemaVersion: 1, repositoryChecked: false, networkAccess: false, refMutations: false };
+    } else if (initialization) {
+      if (Buffer.byteLength(values.permanent) > 128 * 1024) usage();
+      result = await proposeRetirementConfig({ cwd: resolve(values.cwd ?? process.cwd()), repository: values.repository,
+        integrationBranch: values['integration-branch'], permanent: unambiguousJson(values.permanent), remote: values.remote, signal: controller.signal });
     } else if (diagnostic) {
       result = await diagnoseRetirement({ configFile: values.config, cwd: resolve(values.cwd ?? process.cwd()),
         live: values.live === true, httpsAuthorization, signal: controller.signal });
@@ -168,6 +182,11 @@ try {
     if (json) process.stdout.write(JSON.stringify({ schemaVersion: 1, ok: true, command, result }) + '\n');
     else if (configurationOnly) {
       process.stdout.write('Configuration valid (schemaVersion 1). Repository and remote not checked. No network or ref changes.\n');
+    } else if (initialization) {
+      process.stdout.write('Configuration proposal only. Verify the observed destinations independently; no endpoints approved.\n');
+      process.stdout.write(`Observed: ${JSON.stringify(result.observed)}\n`);
+      process.stdout.write(JSON.stringify(result.configuration, null, 2) + '\n');
+      process.stdout.write('Supply approved expectedRemoteUrls, save to a new file, and run config validate. No file written.\n');
     } else if (explanation) {
       process.stdout.write(`Explanation only; remote freshness: ${result.remoteFreshness}.\n`);
       for (const entry of result.branches) {

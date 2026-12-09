@@ -12,6 +12,8 @@
 
 - Add read-only `explain` reporting protected branches, candidate basis and local alignment from the accepted preview; preserve complete-plan refusal and omit executable plan IDs.
 
+- Add read-only `config init` producing an intentionally unapproved configuration proposal from explicit branch policy and observed local effective destinations. No file writes or inferred trust.
+
 ## 1.0.0
 
 - Portable guards for retirement planning, remote identity and deployment source checks.

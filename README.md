@@ -149,6 +149,38 @@ every rejected branch, authenticate reviews or infer missing integration
 evidence. A candidate is not an execution authorization. No changes to
 source or remote refs; use normal live preview for the approved plan ID.
 
+## Configuration initialization (unreleased)
+
+```sh
+ehven-git-release-guardrails config init --repository example.test/team/repo \
+  --integration-branch main --permanent '["main","live"]' \
+  --cwd /path/to/checkout --json
+```
+
+Specify the repository identity, integration branch and complete permanent
+branch list yourself. The permanent argument is a JSON array, with the
+same name and count limits as the configuration schema. The remote name
+defaults to origin; use `--remote NAME` to select another. No guessing of
+permanent branches, repository identity, reviews or trusted destinations.
+
+The command inspects the explicit local repository root and reports the
+current branch (null when detached) and exact effective fetch/push URL
+spellings, after existing endpoint syntax validation. It compares these
+observations twice; this is not a lock or a remote-identity check.
+The proposal's `configuration.expectedRemoteUrls` is intentionally empty,
+so the proposal cannot pass configuration validation. The command writes
+no file, does not contact the network, and does not assess retirement
+readiness or create integration evidence. JSON output is the ordinary
+success envelope containing the separate observed data and proposed
+configuration. Repository identities, branch names and endpoint paths
+may be private; do not put secrets in URLs or public logs.
+
+Independently verify the intended endpoints and branch policy; populate
+`expectedRemoteUrls` with the approved exact endpoint spellings, then
+save only the configuration object to a new file and run
+`config validate`. Follow with doctor and preview as appropriate.
+A valid configuration is not execution authorization.
+
 ## Portable API
 
 The intended ESM entrypoint exports `planRetirements`,
