@@ -7,7 +7,7 @@ import { commandFlags, commands, booleanFlags } from '../src/node/cli-spec.mjs';
 import { renderCompletions } from '../scripts/generate-completions.mjs';
 const root = new URL('../',import.meta.url);
 const exe = 'ehven-git-release-guardrails';
-const cli = fileURLToPath(new URL('bin/'+exe+'.mjs',root));
+const cli = fileURLToPath(new URL('bin/git-release-guardrails.mjs',root));
 const path = name => fileURLToPath(new URL(name,root));
 test('completion assets are exact shared-inventory projections and manual covers every command and option', () => {
   for (const [name,content] of Object.entries(renderCompletions(commandFlags,booleanFlags))) {
@@ -44,7 +44,7 @@ test('Bash completion selects command context without executing Git or the CLI',
 test('Zsh and Fish completion syntax and available native checks', t => {
   for(const [shell,asset] of [['zsh','completions/zsh/_'+exe],['fish','completions/fish/'+exe+'.fish']]){
     const result=spawnSync(shell,['-n',path(asset)],{encoding:'utf8',timeout:5000});
-    if(result.error?.code==='ENOENT'){t.diagnostic(shell+' unavailable; native acceptance remains pending');continue;}
+    if(result.error?.code==='ENOENT'){if(process.env.GRG_REQUIRE_NATIVE_TOOLS==='1') assert.fail(shell+' required');t.diagnostic(shell+' unavailable; native acceptance remains pending');continue;}
     assert.equal(result.status,0,result.stderr);
     t.diagnostic(shell+' syntax verified');
     if(shell==='fish'){
@@ -52,5 +52,37 @@ test('Zsh and Fish completion syntax and available native checks', t => {
         path(asset)],{encoding:'utf8',timeout:5000});
       assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/^init(?:\t.*)?$/m);assert.match(r.stdout,/^validate(?:\t.*)?$/m);
     }
+  }
+});
+
+test('Zsh completion context and rendered manual where tooling is available', t => {
+  const asset=path('completions/zsh/_'+exe);
+  const query=(words)=>spawnSync('zsh',['-f','-c',
+    'file=$1; shift; words=("$@"); CURRENT=$#; compadd() { print -rl -- "$'+'{choices[@]}"; }; source "$file"',
+    'zsh',asset,...words],{encoding:'utf8',timeout:5000});
+  const nested=query([exe,'config','']);
+  if(nested.error?.code==='ENOENT'){
+    if(process.env.GRG_REQUIRE_NATIVE_TOOLS==='1') assert.fail('zsh required');
+    t.diagnostic('zsh unavailable; context acceptance pending');
+  } else {
+    assert.equal(nested.status,0,nested.stderr);
+    assert.deepEqual(nested.stdout.trim().split('\n'),['init','validate']);
+    for(const c of commands) {
+      const r=query([exe,...c.split(' '),'--']);
+      assert.equal(r.status,0,r.stderr);
+      assert.deepEqual(r.stdout.trim().split('\n').sort(),[...commandFlags[c],'help'].map(f=>'--'+f).sort(),c);
+    }
+    t.diagnostic('zsh native function context verified with compadd test double; interactive UI not exercised');
+  }
+  const manual=spawnSync('groff',['-Tascii','-P-c','-man',path('man/man1/'+exe+'.1')],{encoding:'utf8',timeout:5000,maxBuffer:1024*1024});
+  if(manual.error?.code==='ENOENT'){
+    if(process.env.GRG_REQUIRE_NATIVE_TOOLS==='1') assert.fail('groff required');
+    t.diagnostic('groff unavailable; rendered manual acceptance pending');
+  } else {
+    assert.equal(manual.status,0,manual.stderr);
+    assert.equal(manual.stderr,'');
+    const output=manual.stdout.replace(/.\x08/g,'');
+    for(const c of ['config init','validate-deployment','recovery inspect','EXIT STATUS','SAFETY'])assert.ok(output.includes(c),c);
+    t.diagnostic('manual rendered by groff and required sections verified');
   }
 });
