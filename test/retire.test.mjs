@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { applyRetirement, recoverRetirement, validateLiveRetirement, verifyRetirementBackup } from '../src/node/index.mjs';
 import { inspectRecovery } from '../src/node/retire.mjs';
 import { inspectionFixture } from './helpers/inspection-fixture.mjs';
+import { packageFixture, baselineSha256, sha256 } from './helpers/package-fixture.mjs';
+import metadata from '../package.json' with { type: 'json' };
 
 function fixture(t, format = 'sha1') {
   const f = inspectionFixture(t, format);
@@ -307,4 +309,71 @@ test('recovery inspection handles local-only retirement with unchanged remote re
   assert.equal(completed.status, 'completed'); assert.equal(completed.localPhase, 'after');
   assert.equal(completed.remotePhase, 'unchanged');
   assert.equal(f.server('show-ref'), remote); assert.equal(existsSync(f.log), false);
+});
+
+test('verified v1.0.0 installation upgrades to packed candidate and inspects and recovers original interrupted journal', async t => {
+  const baseline=process.env.GRG_V1_BASELINE_TARBALL;
+  if(!baseline){
+    if(process.env.GRG_REQUIRE_BASELINE==='1')assert.fail('Verified v1.0.0 baseline required');
+    t.skip('Set GRG_V1_BASELINE_TARBALL to the verified release artifact; CI requires this test.');
+    return;
+  }
+  assert.equal(sha256(readFileSync(baseline)),baselineSha256,'baseline artifact identity');
+  const f=fixture(t),p=packageFixture({...f,directory:join(f.directory,'..')});
+  const {artifact,packed,bytes}=p.pack();
+  assert.equal(packed.name,metadata.name);assert.equal(packed.version,metadata.version);
+  p.installArtifact(baseline);
+  const run=(args,status=0)=>p.call(p.entry,args,f.directory+'/..',status,{PATH:process.env.PATH});
+  // The fixture's operation directory does not exist before apply. Use its parent.
+  assert.equal(run(['--version']).stdout.trim(),metadata.name+'@1.0.0');
+  const api=()=>JSON.parse(p.call(process.execPath,['--input-type=module','-e',
+    "import * as p from '@ehven/git-release-guardrails'; import * as n from '@ehven/git-release-guardrails/node'; console.log(JSON.stringify({portable:Object.keys(p).sort(),node:Object.keys(n).sort()}))"],p.install).stdout);
+  const baselineApi=api(), types=['src/index.d.mts','src/node/index.d.mts'].map(name=>[name,readFileSync(join(p.root,name))]);
+  const {cwd,...config}=f.options, policy=join(f.directory,'..','v1-policy.json');
+  writeFileSync(policy,JSON.stringify({schemaVersion:1,...config}));
+  const flags=['--config',policy,'--cwd',cwd];
+  const invoke=(args,status=0)=>{
+    const child=run([...args,'--json'],status);
+    if(status!==0){assert.equal(child.stdout,'');return JSON.parse(child.stderr).error;}
+    assert.equal(child.stderr,'');
+    const envelope=JSON.parse(child.stdout);assert.equal(envelope.ok,true);assert.equal(envelope.schemaVersion,1);
+    return envelope.result;
+  };
+  const prior=invoke(['preview',...flags,'--live']);
+  assert.match(prior.planId,/^[a-f0-9]{64}$/u);
+  const before=f.git('show-ref'), index=readFileSync(join(f.root,'.git','index'));
+  // Old released executable performs the real synthetic remote transaction,
+  // while the fixture interrupts the local update-ref transaction.
+  f.refuseLocal();
+  const operation=['--directory',f.directory,'--expect-plan',prior.planId];
+  try {assert.equal(invoke(['apply',...flags,...operation],1).code,'ERR_RETIREMENT_LOCAL');}
+  finally {rmSync(join(f.bin,'git'),{force:true});}
+  assert.deepEqual(remoteNames(f),['live','main']);assert.equal(f.git('show-ref'),before);
+  const names=['retirement.json','manifest.json','repository.bundle'];
+  const originals=names.map(name=>[name,readFileSync(join(f.directory,name))]);
+  const checkOriginals=()=>{for(const [name,value] of originals)assert.deepEqual(readFileSync(join(f.directory,name)),value,name);};
+  const verified=invoke(['verify-backup','--directory',f.directory]);
+  p.installArtifact(artifact);
+  assert.equal(run(['--version']).stdout.trim(),metadata.name+'@'+metadata.version);
+  assert.deepEqual(api(),baselineApi);
+  for(const [name,value] of types)assert.deepEqual(readFileSync(join(p.root,name)),value,name);
+  checkOriginals();assert.equal(f.git('show-ref'),before);
+  assert.equal(invoke(['config','validate','--config',policy]).valid,true);
+  assert.deepEqual(invoke(['verify-backup','--directory',f.directory]),verified);
+  const observation=invoke(['recovery','inspect',...flags,...operation,'--live']);
+  assert.equal(observation.status,'remote-complete-local-pending');assert.equal(observation.recoveryAuthorized,false);
+  assert.equal(f.git('show-ref'),before);checkOriginals();
+  assert.equal(readFileSync(f.log,'utf8'),'receive\n');
+  const restored=join(f.directory,'..','old-journal-restored.git');
+  assert.equal(invoke(['restore-backup','--directory',f.directory,'--destination',restored]).bundleSha256,verified.bundleSha256);
+  assert.equal(p.call('git',['rev-parse','refs/heads/fix/squashed'],restored).stdout.trim(),f.squashed);
+  const result=invoke(['recover',...flags,...operation]);
+  assert.equal(result.completed,true);assert.equal(result.recovered,true);assert.equal(result.planId,prior.planId);
+  assert.deepEqual(remoteNames(f),['live','main']);assert.deepEqual(localNames(f),['live','main']);
+  assert.equal(f.git('rev-parse','refs/heads/live'),f.target);
+  assert.deepEqual(readFileSync(join(f.root,'.git','index')),index);
+  assert.equal(readFileSync(f.log,'utf8'),'receive\n');
+  assert.equal(invoke(['recovery','inspect',...flags,...operation,'--live']).status,'completed');
+  checkOriginals();
+  t.diagnostic('verified v1.0.0 sha256='+baselineSha256+' upgraded to '+metadata.version+' sha256='+sha256(bytes)+'; original journal recovered without second push');
 });

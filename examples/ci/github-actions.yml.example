@@ -56,7 +56,10 @@ jobs:
           curl --proto '=https' --fail --silent --show-error --max-time 60 --max-filesize 10485760 \
             --output package.tgz "$TOOL_URL"
           printf '%s  package.tgz\n' "$TOOL_SHA256" | sha256sum --check --status
-          NPM_CONFIG_USERCONFIG=/dev/null NPM_CONFIG_GLOBALCONFIG=/dev/null \
+          : > "$tool/user.npmrc"
+          : > "$tool/global.npmrc"
+          NPM_CONFIG_USERCONFIG="$tool/user.npmrc" NPM_CONFIG_GLOBALCONFIG="$tool/global.npmrc" \
+
             npm install --offline --ignore-scripts --no-audit --no-fund --no-package-lock \
             --prefix "$tool/install" "$tool/package.tgz"
           printf 'GRG_ENTRY=%s\n' "$tool/install/node_modules/@ehven/git-release-guardrails/bin/git-release-guardrails.mjs" >> "$GITHUB_ENV"

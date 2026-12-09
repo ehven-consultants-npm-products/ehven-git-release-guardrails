@@ -1,17 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import metadata from '../package.json' with { type:'json' };
 import { commands } from '../src/node/cli-spec.mjs';
 import { inspectionFixture } from './helpers/inspection-fixture.mjs';
 
-const source = fileURLToPath(new URL('../',import.meta.url));
+import { packageFixture, source, sha256 } from './helpers/package-fixture.mjs';
 const exe = 'ehven-git-release-guardrails';
-const sha256 = bytes=>createHash('sha256').update(bytes).digest('hex');
 const walk = (root,prefix)=>readdirSync(join(root,prefix),{withFileTypes:true}).flatMap(item=>{
   const name=prefix+'/'+item.name;
   assert.ok(item.isFile()||item.isDirectory(),'unexpected source entry '+name);
@@ -19,37 +15,21 @@ const walk = (root,prefix)=>readdirSync(join(root,prefix),{withFileTypes:true}).
 });
 
 test('offline packed candidate installs exact allowlisted bytes and exercises installed CLI and public API', t=>{
-  const f=inspectionFixture(t), packDir=join(f.directory,'pack'), install=join(f.directory,'install');
-  const home=join(f.directory,'npm home'), cache=join(f.directory,'npm cache');
-  for(const dir of [packDir,install,home,cache])mkdirSync(dir);
-  const env={...f.env,HOME:home,NPM_CONFIG_USERCONFIG:'/dev/null',NPM_CONFIG_GLOBALCONFIG:'/dev/null',
-    NPM_CONFIG_CACHE:cache,NPM_CONFIG_OFFLINE:'true',NPM_CONFIG_IGNORE_SCRIPTS:'true',
-    NPM_CONFIG_AUDIT:'false',NPM_CONFIG_FUND:'false',NPM_CONFIG_UPDATE_NOTIFIER:'false'};
-  function call(program,args,cwd=f.directory,expected=0){
-    const r=spawnSync(program,args,{cwd,env,encoding:'utf8',timeout:60000,maxBuffer:4*1024*1024});
-    assert.equal(r.status,expected,program+' '+args[0]+': '+(r.error?.message??r.stderr));
-    return r;
-  }
-  const [packed]=JSON.parse(call('npm',['pack','--json','--offline','--ignore-scripts','--pack-destination',packDir],source).stdout);
+  const f=inspectionFixture(t), {call,pack,installArtifact,install,root,entry}=packageFixture(f);
+  const {packed,artifact,bytes}=pack();
   assert.equal(packed.name,metadata.name);assert.equal(packed.version,metadata.version);
-  assert.match(packed.filename,/^ehven-git-release-guardrails-[a-zA-Z0-9.-]+\.tgz$/u);
-  const artifact=join(packDir,packed.filename), bytes=readFileSync(artifact);
-  assert.equal(packed.size,bytes.length);
-  assert.equal(packed.integrity,'sha512-'+createHash('sha512').update(bytes).digest('base64'));
   const expected=['package.json','README.md','LICENSE','CHANGELOG.md','SECURITY.md',
     ...['src','bin','completions','man'].flatMap(dir=>walk(source,dir))].sort();
   assert.deepEqual(packed.files.map(x=>x.path).sort(),expected);
   const listing=call('tar',['-tzf',artifact]).stdout.trim().split('\n').sort();
   assert.deepEqual(listing,expected.map(name=>'package/'+name).sort());
-  call('npm',['install','--offline','--ignore-scripts','--no-audit','--no-fund','--no-package-lock','--prefix',install,artifact],install);
-  const root=join(install,'node_modules','@ehven','git-release-guardrails');
+  installArtifact(artifact);
   const installed=JSON.parse(readFileSync(join(root,'package.json')));
   assert.equal(installed.version,metadata.version);
   for(const key of ['dependencies','optionalDependencies','peerDependencies','bundledDependencies','bundleDependencies']){
     assert.ok(!installed[key]||Object.keys(installed[key]).length===0,key);
   }
   for(const name of expected)assert.deepEqual(readFileSync(join(root,name)),readFileSync(join(source,name)),name);
-  const entry=join(install,'node_modules','.bin',exe);
   assert.ok(statSync(entry).mode&0o111);
   assert.equal(call(entry,['--version']).stdout.trim(),metadata.name+'@'+metadata.version);
   const help=call(entry,['--help']).stdout;

@@ -39,8 +39,21 @@ jobs:
           node --version
           git --version
           openssl version
-      # No install: this development candidate has no npm dependencies.
-      - run: npm test
+      - name: Obtain exact prior released artifact for compatibility checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          baseline_dir="$(mktemp -d "$RUNNER_TEMP/grg-v1.0.XXXXXXXX")"
+          baseline="$baseline_dir/git-release-guardrails-1.0.0.tgz"
+          curl --proto '=https' --fail --silent --show-error --max-time 60 --max-filesize 1048576 \
+            --output "$baseline" 'https://registry.npmjs.org/@ehven/git-release-guardrails/-/git-release-guardrails-1.0.0.tgz'
+          printf '%s  %s\n' '001facacb7861bfb3b2e14d7389ac9e4b3dcee8929a9f5d48ddca8912480b87c' "$baseline" | shasum -a 256 -c
+          printf 'GRG_V1_BASELINE_TARBALL=%s\n' "$baseline" >> "$GITHUB_ENV"
+      - name: Require complete cumulative and cross-version tests
+        env:
+          GRG_REQUIRE_BASELINE: '1'
+        run: npm test
   native-assets:
     name: Verify native completion and manual assets
     runs-on: ubuntu-latest
